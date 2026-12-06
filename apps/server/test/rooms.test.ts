@@ -144,7 +144,8 @@ test('real HTTP + sockets: passwords, presence, authorization, reconnect, start 
         assert.equal(rejoinedOwner.playerId, owner.playerId);
         assert.equal(rejoinedOwner.room.status, 'started');
         assert.notEqual(rejoinedOwner.token, recoveredOwner.token);
-        assert.ok(rejoinedOwner.recoveryKey);
+        assert.equal(rejoinedOwner.recoveryKey, undefined);
+        assert.equal((await post('rooms/recover', { recoveryKey: owner.recoveryKey })).status, 201);
         const impostor = io(url, { auth: { code: owner.room.code, token: owner.token }, transports: ['websocket'], forceNew: true });
         sockets.push(impostor);
         await new Promise<void>((resolve, reject) => {
@@ -202,6 +203,38 @@ test('saved-game recovery restores the same seat months later and invalidates th
     } finally { restored.onModuleDestroy(); rmSync(directory, { recursive: true }); }
 });
 
+test('only the host holds saved-game codes and issues seat codes for each player', () => {
+    const rooms = new RoomsService(':memory:', new BoardsService());
+    try {
+        const owner = rooms.create({ name: 'Owner', password: 'safe-pass' });
+        const guest = rooms.join({ name: 'Guest', password: 'safe-pass', code: owner.room.code });
+        const other = rooms.join({ name: 'Other', password: 'safe-pass', code: owner.room.code });
+        assert.ok(owner.recoveryKey);
+        assert.equal('recoveryKey' in guest, false);
+        assert.throws(() => rooms.issueRecoveryKey({ code: owner.room.code, token: guest.token, playerId: guest.playerId, rotate: true }), /anfitriao/);
+        assert.throws(() => rooms.issueRecoveryKey({ code: owner.room.code, token: owner.token, playerId: 'missing', rotate: true }), /nao encontrado/);
+        rooms.connect({ code: owner.room.code, playerId: owner.playerId }, 'owner-socket');
+        rooms.connect({ code: owner.room.code, playerId: guest.playerId }, 'guest-socket');
+        rooms.connect({ code: owner.room.code, playerId: other.playerId }, 'other-socket');
+        rooms.start({ code: owner.room.code, playerId: owner.playerId }, 'classic');
+
+        const guestKey = rooms.issueRecoveryKey({ code: owner.room.code, token: owner.token, playerId: guest.playerId, rotate: true }).recoveryKey!;
+        const seated = rooms.recover({ recoveryKey: guestKey });
+        assert.equal(seated.playerId, guest.playerId);
+        assert.equal('recoveryKey' in seated, false);
+        assert.throws(() => rooms.authenticate(owner.room.code, guest.token), /invalida/);
+        assert.equal(rooms.recover({ recoveryKey: guestKey }).playerId, guest.playerId);
+        assert.equal(rooms.recover({ recoveryKey: owner.recoveryKey }).playerId, owner.playerId);
+        assert.equal(rooms.recover({ recoveryKey: owner.recoveryKey }).playerId, owner.playerId);
+
+        const restoredOwner = rooms.recover({ recoveryKey: owner.recoveryKey });
+        const replacement = rooms.issueRecoveryKey({ code: owner.room.code, token: restoredOwner.token, playerId: guest.playerId, rotate: true }).recoveryKey!;
+        assert.throws(() => rooms.recover({ recoveryKey: guestKey }), /invalido/);
+        assert.equal(rooms.recover({ recoveryKey: replacement }).playerId, guest.playerId);
+        assert.equal(rooms.recover({ recoveryKey: owner.recoveryKey }).playerId, owner.playerId);
+    } finally { rooms.onModuleDestroy(); }
+});
+
 test('legacy SQLite player tables migrate recovery support without losing existing seats', () => {
     const directory = mkdtempSync(join(tmpdir(), 'finance-gameinator-recovery-migration-'));
     const path = join(directory, 'rooms.sqlite');
@@ -241,6 +274,14 @@ test('SQLite restores the selected board, game snapshot, player colors, and bala
     game.currentPlayerId = owner.playerId; game.propertyOwners.paulista = owner.playerId;
     database.prepare('UPDATE rooms SET game_json = ? WHERE code = ?').run(JSON.stringify(game), owner.room.code);
     const mortgaged = original.gameAction({ code: owner.room.code, playerId: owner.playerId }, 'game:mortgage-property', { propertyId: 'paulista', operationId: 'persist-mortgage' });
+    const cardSnapshot = structuredClone(mortgaged.game!);
+    cardSnapshot.achievementDeck = ['tax-refund'];
+    cardSnapshot.achievementDiscard = ['career-bonus'];
+    cardSnapshot.unexpectedDeck = ['car-repair'];
+    cardSnapshot.unexpectedDiscard = ['family-support'];
+    cardSnapshot.specialCards = [{ instanceId: 'persist-card', cardId: 'habeas-corpus', ownerId: owner.playerId }];
+    cardSnapshot.pendingCardOffer = { id: 'persist-card-offer', cardInstanceId: 'persist-card', sellerId: owner.playerId, buyerId: guest.playerId, amount: 5000 };
+    database.prepare('UPDATE rooms SET game_json = ? WHERE code = ?').run(JSON.stringify(cardSnapshot), owner.room.code);
     original.onModuleDestroy();
 
     const restored = new RoomsService(path, new BoardsService());
@@ -253,6 +294,12 @@ test('SQLite restores the selected board, game snapshot, player colors, and bala
         assert.deepEqual(room.game?.mortgages, mortgaged.game?.mortgages);
         assert.equal(room.game?.mortgages.paulista.payout, 40000);
         assert.equal(room.game?.propertyOwners.paulista, owner.playerId);
+        assert.deepEqual(room.game?.achievementDeck, ['tax-refund']);
+        assert.deepEqual(room.game?.achievementDiscard, ['career-bonus']);
+        assert.deepEqual(room.game?.unexpectedDeck, ['car-repair']);
+        assert.deepEqual(room.game?.unexpectedDiscard, ['family-support']);
+        assert.deepEqual(room.game?.specialCards, [{ instanceId: 'persist-card', cardId: 'habeas-corpus', ownerId: owner.playerId }]);
+        assert.deepEqual(room.game?.pendingCardOffer, { id: 'persist-card-offer', cardInstanceId: 'persist-card', sellerId: owner.playerId, buyerId: guest.playerId, amount: 5000 });
         assert.deepEqual(room.players.map(player => player.online), [false, false]);
         assert.notEqual(room.players[0].color, room.players[1].color);
     } finally { restored.onModuleDestroy(); rmSync(directory, { recursive: true }); }

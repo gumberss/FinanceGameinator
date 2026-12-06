@@ -6,10 +6,10 @@ type Terms = { originalPrice: number; payout: number; interest: number; settleme
 type Props = {
     code: string; token: string; propertyId: string; amount?: number;
     t: (key: TranslationKey) => string; money: (amount: number) => string;
-    busy: boolean; bankSale?: boolean; onConfirm?: () => void;
+    busy: boolean; bankSale?: boolean; forcePurchase?: boolean; onConfirm?: () => void;
 };
 
-export function PropertyFinance({ code, token, propertyId, amount, t, money, busy, bankSale = false, onConfirm }: Props) {
+export function PropertyFinance({ code, token, propertyId, amount, t, money, busy, bankSale = false, forcePurchase = false, onConfirm }: Props) {
     const requestId = JSON.stringify([code, token, propertyId, amount]);
     const [quote, setQuote] = useState<{ requestId: string; terms: Terms } | null>(null);
     const terms = quote?.requestId === requestId ? quote.terms : null;
@@ -44,6 +44,6 @@ export function PropertyFinance({ code, token, propertyId, amount, t, money, bus
             <p>{bankSale ? t('mortgage.bankRule') : amount === undefined ? t('mortgage.zeroRent') : t('mortgage.netRule')}</p>
             {!bankSale && <p>{amount === undefined ? t('mortgage.updatedWarning') : t('mortgage.clear')}</p>}
         </>}
-        {onConfirm && <button className="button primary" disabled={busy || !terms} onClick={onConfirm}><Check size={16} />{t(bankSale ? 'mortgage.bankConfirm' : amount === undefined ? 'mortgage.confirm' : 'mortgage.offer')}</button>}
+        {onConfirm && <button className="button primary" disabled={busy || !terms} onClick={onConfirm}><Check size={16} />{t(bankSale ? 'mortgage.bankConfirm' : forcePurchase ? 'cards.confirmPurchase' : amount === undefined ? 'mortgage.confirm' : 'mortgage.offer')}</button>}
     </section>;
 }

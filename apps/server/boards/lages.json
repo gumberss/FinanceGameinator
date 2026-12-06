@@ -1,0 +1,466 @@
+{
+    "id": "lages",
+    "name": "Lages: Caminhos da Serra",
+    "nameTranslations": {
+        "en": "Lages: Paths of the Highlands"
+    },
+    "description": "Um passeio pelos principais negocios, instituicoes e pontos importantes de Lages, na Serra Catarinense.",
+    "descriptionTranslations": {
+        "en": "A journey through the main businesses, institutions and landmarks of Lages, in the Santa Catarina Highlands."
+    },
+    "currency": "R$",
+    "startingBalance": 300000,
+    "startBonus": 20000,
+    "jailFee": 50000,
+    "bankInterestRate": 0.3,
+    "loanRules": {
+        "maxActiveLoans": 3,
+        "maxInstallments": 12
+    },
+    "victoryCondition": "lastSolventPlayer",
+    "bankruptcyRule": "transferToCreditor",
+    "spaces": [
+        {
+            "id": "start",
+            "type": "start",
+            "name": "Inicio",
+            "nameTranslations": {
+                "en": "Start"
+            }
+        },
+        {
+            "id": "transuppi",
+            "type": "property",
+            "name": "Transuppi",
+            "propertyId": "transuppi"
+        },
+        {
+            "id": "celesc",
+            "type": "property",
+            "name": "Celesc",
+            "propertyId": "celesc"
+        },
+        {
+            "id": "corpo-bombeiros",
+            "type": "property",
+            "name": "Corpo de Bombeiros",
+            "propertyId": "corpo-bombeiros"
+        },
+        {
+            "id": "prefeitura",
+            "type": "property",
+            "name": "Prefeitura Municipal de Lages",
+            "propertyId": "prefeitura"
+        },
+        {
+            "id": "random-1",
+            "type": "random",
+            "name": "Imprevisto ou Conquista",
+            "nameTranslations": {
+                "en": "Unexpected or Achievement"
+            }
+        },
+        {
+            "id": "ima",
+            "type": "property",
+            "name": "IMA",
+            "propertyId": "ima"
+        },
+        {
+            "id": "caca-e-tiro",
+            "type": "property",
+            "name": "Caça e Tiro",
+            "propertyId": "caca-e-tiro"
+        },
+        {
+            "id": "achievement-1",
+            "type": "achievement",
+            "name": "Conquista",
+            "nameTranslations": {
+                "en": "Achievement"
+            }
+        },
+        {
+            "id": "jail",
+            "type": "jail",
+            "name": "Prisão",
+            "nameTranslations": {
+                "en": "Jail"
+            }
+        },
+        {
+            "id": "univest",
+            "type": "property",
+            "name": "Univest",
+            "propertyId": "univest"
+        },
+        {
+            "id": "cav-udesc",
+            "type": "property",
+            "name": "CAV - Udesc",
+            "propertyId": "cav-udesc"
+        },
+        {
+            "id": "ifsc",
+            "type": "property",
+            "name": "IFSC",
+            "propertyId": "ifsc"
+        },
+        {
+            "id": "holiday-1",
+            "type": "holiday",
+            "name": "Férias",
+            "nameTranslations": {
+                "en": "Holiday"
+            }
+        },
+        {
+            "id": "random-2",
+            "type": "random",
+            "name": "Imprevisto ou Conquista",
+            "nameTranslations": {
+                "en": "Unexpected or Achievement"
+            }
+        },
+        {
+            "id": "achievement-2",
+            "type": "unexpected",
+            "name": "Imprevisto",
+            "nameTranslations": {
+                "en": "Unexpected Event"
+            }
+        },
+        {
+            "id": "morro-da-cruz",
+            "type": "property",
+            "name": "Morro da Cruz",
+            "propertyId": "morro-da-cruz"
+        },
+        {
+            "id": "teatro-marajoara",
+            "type": "property",
+            "name": "Teatro Marajoara",
+            "propertyId": "teatro-marajoara"
+        },
+        {
+            "id": "salto-caveiras",
+            "type": "property",
+            "name": "Salto Caveiras",
+            "propertyId": "salto-caveiras"
+        },
+        {
+            "id": "go-to-jail",
+            "type": "goToJail",
+            "name": "Vá para a prisão",
+            "nameTranslations": {
+                "en": "Go to Jail"
+            }
+        },
+        {
+            "id": "random-3",
+            "type": "random",
+            "name": "Imprevisto ou Conquista",
+            "nameTranslations": {
+                "en": "Unexpected or Achievement"
+            }
+        },
+        {
+            "id": "martendal-2",
+            "type": "property",
+            "name": "Martendal",
+            "propertyId": "martendal-2"
+        },
+        {
+            "id": "angeloni-2",
+            "type": "property",
+            "name": "Angeloni",
+            "propertyId": "angeloni-2"
+        },
+        {
+            "id": "mercado-forte-2",
+            "type": "property",
+            "name": "Mercado Forte",
+            "propertyId": "mercado-forte-2"
+        },
+        {
+            "id": "achievement-3",
+            "type": "achievement",
+            "name": "Conquista",
+            "nameTranslations": {
+                "en": "Achievement"
+            }
+        },
+        {
+            "id": "sesc",
+            "type": "property",
+            "name": "Sesc",
+            "propertyId": "sesc"
+        },
+        {
+            "id": "mercearia-do-lar",
+            "type": "property",
+            "name": "Mercearia do Lar",
+            "propertyId": "mercearia-do-lar"
+        },
+        {
+            "id": "condominio-aspen",
+            "type": "property",
+            "name": "Condomínio Aspen",
+            "propertyId": "condominio-aspen"
+        }
+    ],
+    "properties": [
+        {
+            "id": "transuppi",
+            "name": "Transuppi",
+            "nameTranslations": {
+                "en": "Transuppi"
+            },
+            "image": "property.svg",
+            "color": "#e98570",
+            "group": "Infraestrutura e serviços",
+            "price": 100000,
+            "rent": 15000,
+            "houseCost": 50000,
+            "hotelCost": 100000
+        },
+        {
+            "id": "celesc",
+            "name": "Celesc",
+            "nameTranslations": {
+                "en": "Celesc"
+            },
+            "image": "property.svg",
+            "color": "#e98570",
+            "group": "Infraestrutura e serviços",
+            "price": 100000,
+            "rent": 15000,
+            "houseCost": 50000,
+            "hotelCost": 100000
+        },
+        {
+            "id": "corpo-bombeiros",
+            "name": "Corpo de Bombeiros",
+            "nameTranslations": {
+                "en": "Fire Department"
+            },
+            "image": "property.svg",
+            "color": "#e98570",
+            "group": "Infraestrutura e serviços",
+            "price": 105000,
+            "rent": 16000,
+            "houseCost": 52500,
+            "hotelCost": 105000
+        },
+        {
+            "id": "prefeitura",
+            "name": "Prefeitura Municipal de Lages",
+            "nameTranslations": {
+                "en": "Lages City Hall"
+            },
+            "image": "property.svg",
+            "color": "#7a9eb1",
+            "group": "Instituições e serviços locais",
+            "price": 60000,
+            "rent": 9000,
+            "houseCost": 30000,
+            "hotelCost": 60000
+        },
+        {
+            "id": "ima",
+            "name": "IMA",
+            "nameTranslations": {
+                "en": "Environmental Institute"
+            },
+            "image": "property.svg",
+            "color": "#7a9eb1",
+            "group": "Instituições e serviços locais",
+            "price": 60000,
+            "rent": 9000,
+            "houseCost": 30000,
+            "hotelCost": 60000
+        },
+        {
+            "id": "caca-e-tiro",
+            "name": "Caça e Tiro",
+            "nameTranslations": {
+                "en": "Caça e Tiro"
+            },
+            "image": "property.svg",
+            "color": "#7a9eb1",
+            "group": "Instituições e serviços locais",
+            "price": 65000,
+            "rent": 10000,
+            "houseCost": 32500,
+            "hotelCost": 65000
+        },
+        {
+            "id": "univest",
+            "name": "Univest",
+            "nameTranslations": {
+                "en": "Univest"
+            },
+            "image": "property.svg",
+            "color": "#8b9f69",
+            "group": "Educação",
+            "price": 70000,
+            "rent": 10500,
+            "houseCost": 35000,
+            "hotelCost": 70000
+        },
+        {
+            "id": "cav-udesc",
+            "name": "CAV - Udesc",
+            "nameTranslations": {
+                "en": "CAV - Udesc"
+            },
+            "image": "property.svg",
+            "color": "#8b9f69",
+            "group": "Educação",
+            "price": 70000,
+            "rent": 10500,
+            "houseCost": 35000,
+            "hotelCost": 70000
+        },
+        {
+            "id": "ifsc",
+            "name": "IFSC",
+            "nameTranslations": {
+                "en": "Federal Institute of Santa Catarina"
+            },
+            "image": "property.svg",
+            "color": "#8b9f69",
+            "group": "Educação",
+            "price": 75000,
+            "rent": 11500,
+            "houseCost": 37500,
+            "hotelCost": 75000
+        },
+        {
+            "id": "morro-da-cruz",
+            "name": "Morro da Cruz",
+            "nameTranslations": {
+                "en": "Morro da Cruz"
+            },
+            "image": "property.svg",
+            "color": "#a58ac4",
+            "group": "Turismo e cultura",
+            "price": 90000,
+            "rent": 13500,
+            "houseCost": 45000,
+            "hotelCost": 90000
+        },
+        {
+            "id": "teatro-marajoara",
+            "name": "Teatro Marajoara",
+            "nameTranslations": {
+                "en": "Marajoara Theater"
+            },
+            "image": "property.svg",
+            "color": "#a58ac4",
+            "group": "Turismo e cultura",
+            "price": 90000,
+            "rent": 13500,
+            "houseCost": 45000,
+            "hotelCost": 90000
+        },
+        {
+            "id": "salto-caveiras",
+            "name": "Salto Caveiras",
+            "nameTranslations": {
+                "en": "Salto Caveiras"
+            },
+            "image": "property.svg",
+            "color": "#a58ac4",
+            "group": "Turismo e cultura",
+            "price": 95000,
+            "rent": 14500,
+            "houseCost": 47500,
+            "hotelCost": 95000
+        },
+        {
+            "id": "martendal-2",
+            "name": "Martendal",
+            "nameTranslations": {
+                "en": "Martendal"
+            },
+            "image": "property.svg",
+            "color": "#65a9a0",
+            "group": "Comércio e supermercados",
+            "price": 50000,
+            "rent": 7500,
+            "houseCost": 25000,
+            "hotelCost": 50000
+        },
+        {
+            "id": "angeloni-2",
+            "name": "Angeloni",
+            "nameTranslations": {
+                "en": "Angeloni"
+            },
+            "image": "property.svg",
+            "color": "#65a9a0",
+            "group": "Comércio e supermercados",
+            "price": 50000,
+            "rent": 7500,
+            "houseCost": 25000,
+            "hotelCost": 50000
+        },
+        {
+            "id": "mercado-forte-2",
+            "name": "Mercado Forte",
+            "nameTranslations": {
+                "en": "Mercado Forte"
+            },
+            "image": "property.svg",
+            "color": "#65a9a0",
+            "group": "Comércio e supermercados",
+            "price": 55000,
+            "rent": 8500,
+            "houseCost": 27500,
+            "hotelCost": 55000
+        },
+        {
+            "id": "sesc",
+            "name": "Sesc",
+            "nameTranslations": {
+                "en": "Sesc"
+            },
+            "image": "property.svg",
+            "color": "#cf8caa",
+            "group": "Comunidade e qualidade de vida",
+            "price": 110000,
+            "rent": 16500,
+            "houseCost": 55000,
+            "hotelCost": 110000
+        },
+        {
+            "id": "mercearia-do-lar",
+            "name": "Mercearia do Lar",
+            "nameTranslations": {
+                "en": "Mercearia do Lar"
+            },
+            "image": "property.svg",
+            "color": "#cf8caa",
+            "group": "Comunidade e qualidade de vida",
+            "price": 110000,
+            "rent": 16500,
+            "houseCost": 55000,
+            "hotelCost": 110000
+        },
+        {
+            "id": "condominio-aspen",
+            "name": "Condomínio Aspen",
+            "nameTranslations": {
+                "en": "Aspen Condominium"
+            },
+            "image": "property.svg",
+            "color": "#cf8caa",
+            "group": "Comunidade e qualidade de vida",
+            "price": 120000,
+            "rent": 18000,
+            "houseCost": 60000,
+            "hotelCost": 120000
+        }
+    ]
+}

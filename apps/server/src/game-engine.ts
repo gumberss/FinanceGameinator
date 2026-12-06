@@ -1,9 +1,33 @@
 import { randomInt, randomUUID } from 'node:crypto';
 
 export type BoardSpace =
-    | { id: string; type: 'start' | 'holiday' | 'jail' | 'goToJail'; name: string }
+    | { id: string; type: 'start' | 'holiday' | 'jail' | 'goToJail' | 'achievement' | 'unexpected' | 'random'; name: string }
     | { id: string; type: 'property'; name: string; propertyId: string }
     | { id: string; type: 'tax' | 'bonus'; name: string; amount: number };
+
+export type FinancialCardAction = 'RECEIVE_FROM_BANK' | 'RECEIVE_FROM_ALL_PLAYERS' | 'PAY_BANK' | 'PAY_ALL_PLAYERS';
+export type SpecialCardType = 'HABEAS_CORPUS' | 'FORCE_PROPERTY_PURCHASE';
+export interface FinancialCardDefinition {
+    id: string; category: 'achievement' | 'unexpected'; kind: 'financial' | 'special';
+    titleKey: string; descriptionKey: string; actionType?: FinancialCardAction; amount?: number; specialType?: SpecialCardType;
+}
+export interface SpecialCardInstance { instanceId: string; cardId: string; ownerId: string; }
+export interface SpecialCardOffer { id: string; cardInstanceId: string; sellerId: string; buyerId: string; amount: number; }
+
+export const FINANCIAL_CARDS: FinancialCardDefinition[] = [
+    { id: 'career-bonus', category: 'achievement', kind: 'financial', titleKey: 'card.careerBonus.title', descriptionKey: 'card.careerBonus.description', actionType: 'RECEIVE_FROM_BANK', amount: 25000 },
+    { id: 'tax-refund', category: 'achievement', kind: 'financial', titleKey: 'card.taxRefund.title', descriptionKey: 'card.taxRefund.description', actionType: 'RECEIVE_FROM_BANK', amount: 12000 },
+    { id: 'shared-project', category: 'achievement', kind: 'financial', titleKey: 'card.sharedProject.title', descriptionKey: 'card.sharedProject.description', actionType: 'RECEIVE_FROM_ALL_PLAYERS', amount: 5000 },
+    { id: 'unexpected-gift', category: 'achievement', kind: 'financial', titleKey: 'card.unexpectedGift.title', descriptionKey: 'card.unexpectedGift.description', actionType: 'RECEIVE_FROM_BANK', amount: 10000 },
+    { id: 'car-repair', category: 'unexpected', kind: 'financial', titleKey: 'card.carRepair.title', descriptionKey: 'card.carRepair.description', actionType: 'PAY_BANK', amount: 18000 },
+    { id: 'dental-emergency', category: 'unexpected', kind: 'financial', titleKey: 'card.dentalEmergency.title', descriptionKey: 'card.dentalEmergency.description', actionType: 'PAY_BANK', amount: 12000 },
+    { id: 'family-support', category: 'unexpected', kind: 'financial', titleKey: 'card.familySupport.title', descriptionKey: 'card.familySupport.description', actionType: 'PAY_ALL_PLAYERS', amount: 3000 },
+    { id: 'appliance-repair', category: 'unexpected', kind: 'financial', titleKey: 'card.applianceRepair.title', descriptionKey: 'card.applianceRepair.description', actionType: 'PAY_BANK', amount: 10000 },
+    { id: 'habeas-corpus', category: 'achievement', kind: 'special', titleKey: 'card.habeas.title', descriptionKey: 'card.habeas.description', specialType: 'HABEAS_CORPUS' },
+    { id: 'force-property-purchase', category: 'achievement', kind: 'special', titleKey: 'card.forcePurchase.title', descriptionKey: 'card.forcePurchase.description', specialType: 'FORCE_PROPERTY_PURCHASE' },
+];
+
+export function getFinancialCard(cardId: string) { return FINANCIAL_CARDS.find(card => card.id === cardId); }
 
 export interface PropertyDefinition {
     id: string; name: string; image: string; color: string; group: string;
@@ -75,12 +99,12 @@ export interface Loan {
 }
 
 export interface PendingAction {
-    type: 'buy' | 'rent' | 'tax' | 'loanInstallment' | 'bail'; playerId: string; propertyId?: string; amount: number; ownerId?: string; paymentId?: string; loanId?: string;
+    type: 'buy' | 'rent' | 'tax' | 'loanInstallment' | 'cardPayment' | 'bail'; playerId: string; propertyId?: string; amount: number; ownerId?: string; paymentId?: string; loanId?: string; cardId?: string;
 }
 
 export interface PendingPayment {
-    id: string; type: 'rent' | 'tax' | 'loanInstallment'; playerId: string; recipientId: string | 'bank';
-    amount: number; description: string; propertyId?: string; loanId?: string;
+    id: string; type: 'rent' | 'tax' | 'loanInstallment' | 'cardPayment'; playerId: string; recipientId: string | 'bank';
+    amount: number; description: string; propertyId?: string; loanId?: string; cardId?: string; cardAction?: FinancialCardAction;
 }
 
 export interface LoanProposal {
@@ -109,13 +133,14 @@ export interface GameState {
     currentPlayerId: string; winnerId: string | null;
     phase: 'awaitingRoll' | 'awaitingAction' | 'awaitingDebtResolution' | 'awaitingLoanResponse' | 'awaitingPropertyResponse' | 'finished';
     propertyOwners: Record<string, string>; houses: Record<string, number>; mortgages: Record<string, PropertyMortgage>;
-    loans: Loan[]; investments: FixedIncomeInvestment[]; pendingAction: PendingAction | null; pendingLoan: LoanProposal | null; pendingOffer: PropertyOffer | null;
+    loans: Loan[]; investments: FixedIncomeInvestment[]; pendingAction: PendingAction | null; pendingLoan: LoanProposal | null; pendingOffer: PropertyOffer | null; pendingCardOffer: SpecialCardOffer | null;
     pendingPayments: PendingPayment[]; pendingLandingPosition: number | null; offersThisTurn: number; builtThisTurn: boolean; startCrossings: Record<string, number>;
+    achievementDeck: string[]; achievementDiscard: string[]; unexpectedDeck: string[]; unexpectedDiscard: string[]; specialCards: SpecialCardInstance[];
     lastRoll: [number, number] | null; log: string[]; events: GameEvent[];
     transactions: FinancialTransaction[]; transactionKeys: string[];
 }
 
-export type GameEventType = 'gameStarted' | 'turn' | 'roll' | 'move' | 'purchase' | 'rent' | 'tax' | 'bonus' | 'holiday' | 'jail' | 'jailEscape' | 'bail' | 'loan' | 'build' | 'sale' | 'repayment' | 'paymentDue' | 'propertyOffer' | 'propertyTransfer' | 'bankruptcy' | 'victory' | 'pass' | 'emergencyFundDeposit' | 'emergencyFundWithdrawal' | 'emergencyFundInterest' | 'investmentCreated' | 'investmentMatured' | 'investmentClaimed' | 'investmentEarlyWithdrawal' | 'goalCompleted' | 'qualityOfLifeChanged' | 'mortgage' | 'mortgageSettlement';
+export type GameEventType = 'gameStarted' | 'turn' | 'roll' | 'move' | 'purchase' | 'rent' | 'tax' | 'bonus' | 'holiday' | 'jail' | 'jailEscape' | 'bail' | 'loan' | 'build' | 'sale' | 'repayment' | 'paymentDue' | 'propertyOffer' | 'propertyTransfer' | 'bankruptcy' | 'victory' | 'pass' | 'emergencyFundDeposit' | 'emergencyFundWithdrawal' | 'emergencyFundInterest' | 'investmentCreated' | 'investmentMatured' | 'investmentClaimed' | 'investmentEarlyWithdrawal' | 'goalCompleted' | 'qualityOfLifeChanged' | 'mortgage' | 'mortgageSettlement' | 'cardDrawn' | 'cardUsed' | 'specialCardTransfer' | 'cardAction';
 export interface GameEvent { id: string; sequence: number; type: GameEventType; playerId: string | null; message: string; details: Record<string, string | number | boolean | null>; }
 export interface FinancialTransaction { id: string; type: GameEventType; from: string | 'bank'; to: string | 'bank'; amount: number; description: string; details?: Record<string, string | number | boolean | null>; }
 
@@ -143,7 +168,7 @@ export function validateBoard(input: unknown): BoardDefinition {
         ids.add(space.id);
         if (space.type === 'property') { if (!isText(space.propertyId)) throw new Error(`Property space ${space.id} needs a propertyId.`); }
         else if (space.type === 'tax' || space.type === 'bonus') { if (!isAmount(space.amount)) throw new Error(`Space ${space.id} needs a nonnegative amount.`); }
-        else if (!['start', 'holiday', 'jail', 'goToJail'].includes(String(space.type))) throw new Error(`Unknown space type: ${String(space.type)}.`);
+        else if (!['start', 'holiday', 'jail', 'goToJail', 'achievement', 'unexpected', 'random'].includes(String(space.type))) throw new Error(`Unknown space type: ${String(space.type)}.`);
     }
     if (board.spaces.filter(space => (space as Record<string, unknown>).type === 'start').length !== 1) throw new Error('Board must contain exactly one start space.');
     if (!board.spaces.some(space => (space as Record<string, unknown>).type === 'jail')) throw new Error('Board must contain a jail space.');
@@ -224,6 +249,15 @@ export function validateBoard(input: unknown): BoardDefinition {
     return { ...board, properties: normalizedProperties, developmentRules, loanRules, financialEducation, victoryCondition: 'lastSolventPlayer', bankruptcyRule: 'transferToCreditor' } as unknown as BoardDefinition;
 }
 
+export function shuffleCardIds(category: 'achievement' | 'unexpected') {
+    const deck = FINANCIAL_CARDS.filter(card => card.category === category).map(card => card.id);
+    for (let index = deck.length - 1; index > 0; index--) {
+        const swapIndex = randomInt(index + 1);
+        [deck[index], deck[swapIndex]] = [deck[swapIndex], deck[index]];
+    }
+    return deck;
+}
+
 export function startGame(board: BoardDefinition, players: { id: string; name: string; online: boolean; color: string }[]): GameState {
     if (players.length < 2 || players.some(player => !player.online)) throw new Error('At least two connected players are required to start.');
     const colors = new Set<string>();
@@ -234,7 +268,7 @@ export function startGame(board: BoardDefinition, players: { id: string; name: s
     const start = board.spaces.findIndex(space => space.type === 'start');
     const state: GameState = {
         boardId: board.id, status: 'playing', players: players.map(player => ({ id: player.id, name: player.name, color: player.color, position: start, balance: board.startingBalance, jailed: false, jailAttempts: 0, currentJailFee: board.jailFee, skipTurns: 0, active: true, loanAvailableThisCycle: true, emergencyFundBalance: 0, emergencyFundInterestPrevious: 0, emergencyFundInterestTotal: 0, emergencyFundLastProcessedCycle: 0, qualityOfLife: { happiness: 55, financialSecurity: 60, wellBeing: 55, personalDevelopment: 40, socialLife: 50 }, leisureEventCount: 0, completedGoals: [], qualityOfLifeProcessedEventSequence: 0 })),
-        currentPlayerId: players[0].id, winnerId: null, phase: 'awaitingRoll', propertyOwners: {}, houses: {}, mortgages: {}, loans: [], investments: [], pendingAction: null, pendingLoan: null, pendingOffer: null, pendingPayments: [], pendingLandingPosition: null, offersThisTurn: 0, builtThisTurn: false, startCrossings: {}, lastRoll: null, log: [], events: [], transactions: [], transactionKeys: [],
+        currentPlayerId: players[0].id, winnerId: null, phase: 'awaitingRoll', propertyOwners: {}, houses: {}, mortgages: {}, loans: [], investments: [], pendingAction: null, pendingLoan: null, pendingOffer: null, pendingCardOffer: null, pendingPayments: [], pendingLandingPosition: null, offersThisTurn: 0, builtThisTurn: false, startCrossings: {}, achievementDeck: shuffleCardIds('achievement'), achievementDiscard: [], unexpectedDeck: shuffleCardIds('unexpected'), unexpectedDiscard: [], specialCards: [], lastRoll: null, log: [], events: [], transactions: [], transactionKeys: [],
     };
     recordEvent(state, 'gameStarted', players[0].id, `${players[0].name} inicia uma partida em ${board.name}.`, { boardId: board.id, playerCount: players.length });
     recordEvent(state, 'turn', players[0].id, `A vez de ${players[0].name}.`);
@@ -242,8 +276,10 @@ export function startGame(board: BoardDefinition, players: { id: string; name: s
 }
 
 function recordEvent(state: GameState, type: GameEventType, playerId: string | null, message: string, details: GameEvent['details'] = {}) {
-    state.events.push({ id: randomUUID(), sequence: state.events.length + 1, type, playerId, message, details });
+    const event = { id: randomUUID(), sequence: state.events.length + 1, type, playerId, message, details };
+    state.events.push(event);
     state.log.push(message);
+    return event;
 }
 
 export function applyTransaction(state: GameState, type: GameEventType, from: string | 'bank', to: string | 'bank', amount: number, description: string, idempotencyKey: string = randomUUID(), details: Record<string, string | number | boolean> = {}) {
@@ -560,12 +596,12 @@ function makeLoan(state: GameState, board: BoardDefinition, borrower: GamePlayer
 }
 
 function paymentAction(payment: PendingPayment): PendingAction {
-    return { type: payment.type, playerId: payment.playerId, amount: payment.amount, ownerId: payment.type === 'rent' ? payment.recipientId : undefined, propertyId: payment.propertyId, paymentId: payment.id, loanId: payment.loanId };
+    return { type: payment.type, playerId: payment.playerId, amount: payment.amount, ownerId: payment.type === 'rent' || payment.type === 'cardPayment' ? payment.recipientId : undefined, propertyId: payment.propertyId, paymentId: payment.id, loanId: payment.loanId, cardId: payment.cardId };
 }
 
 function queuePayment(state: GameState, payment: PendingPayment) {
     state.pendingPayments.push(payment);
-    if (!state.pendingAction || ['rent', 'tax', 'loanInstallment'].includes(state.pendingAction.type)) {
+    if (!state.pendingAction || ['rent', 'tax', 'loanInstallment', 'cardPayment'].includes(state.pendingAction.type)) {
         state.pendingAction = paymentAction(state.pendingPayments[0]);
         state.phase = 'awaitingDebtResolution';
     }
@@ -600,6 +636,7 @@ function finishIfWinner(state: GameState) {
     state.pendingAction = null;
     state.pendingLoan = null;
     state.pendingOffer = null;
+    state.pendingCardOffer = null;
     state.pendingPayments = [];
     state.pendingLandingPosition = null;
     recordEvent(state, 'victory', state.winnerId, state.winnerId ? `${activePlayers[0].name} vence a partida.` : 'A partida terminou sem vencedor.', { winnerId: state.winnerId });
@@ -642,6 +679,185 @@ function advanceAfterLanding(state: GameState, player: GamePlayer, message = `A 
     return state;
 }
 
+function cardDeck(state: GameState, category: 'achievement' | 'unexpected') {
+    const deckKey = category === 'achievement' ? 'achievementDeck' : 'unexpectedDeck';
+    const discardKey = category === 'achievement' ? 'achievementDiscard' : 'unexpectedDiscard';
+    let deck = state[deckKey];
+    if (!deck.length) {
+        const discarded = state[discardKey].length ? state[discardKey] : FINANCIAL_CARDS.filter(card => card.category === category).map(card => card.id);
+        deck = [...discarded];
+        for (let index = deck.length - 1; index > 0; index--) {
+            const swap = randomInt(index + 1);
+            [deck[index], deck[swap]] = [deck[swap], deck[index]];
+        }
+        state[deckKey] = deck;
+        state[discardKey] = [];
+    }
+    const cardId = deck.pop();
+    if (!cardId) throw new Error('O baralho nao possui cartas.');
+    state[discardKey].push(cardId);
+    const card = getFinancialCard(cardId);
+    if (!card || card.category !== category) throw new Error('Carta invalida no baralho.');
+    return card;
+}
+
+function drawFinancialCard(state: GameState, player: GamePlayer, category: 'achievement' | 'unexpected') {
+    const draft = structuredClone(state);
+    const draftPlayer = draft.players.find(candidate => candidate.id === player.id)!;
+    const card = cardDeck(draft, category);
+    const instanceId = card.kind === 'special' ? randomUUID() : null;
+    const playerCount = Math.max(0, draft.players.filter(candidate => candidate.active && candidate.id !== player.id).length);
+    const totalAmount = BigInt(card.amount ?? 0) * BigInt(playerCount);
+    if (totalAmount > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Valor de carta fora do limite permitido.');
+    const drawEvent = recordEvent(draft, 'cardDrawn', player.id, `${player.name} compra uma carta.`, { cardId: card.id, category, kind: card.kind, titleKey: card.titleKey, descriptionKey: card.descriptionKey, actionType: card.actionType ?? '', amount: card.amount ?? 0, totalAmount: Number(totalAmount), playerCount, specialType: card.specialType ?? '', instanceId: instanceId ?? '' });
+    if (card.kind === 'special') {
+        draft.specialCards.push({ instanceId: instanceId!, cardId: card.id, ownerId: player.id });
+        Object.assign(state, draft);
+        return advanceAfterLanding(state, state.players.find(candidate => candidate.id === player.id)!);
+    }
+    const action = card.actionType!;
+    const amount = card.amount!;
+    const details = { cardId: card.id, actionType: action, drawEventId: drawEvent.id };
+    const payNow = (from: string | 'bank', to: string | 'bank', amountToPay: number, index: string) => {
+        const fromName = from === 'bank' ? 'Banco' : draft.players.find(candidate => candidate.id === from)?.name ?? '';
+        const toName = to === 'bank' ? 'Banco' : draft.players.find(candidate => candidate.id === to)?.name ?? '';
+        return applyTransaction(draft, 'cardAction', from, to, amountToPay, `${fromName} paga ${amountToPay} a ${toName} pela carta ${card.id}.`, `${drawEvent.id}:${index}`, { ...details, fromPlayerId: from, toPlayerId: to });
+    };
+    if (action === 'RECEIVE_FROM_BANK') {
+        if (!payNow('bank', player.id, amount, 'bank')) throw new Error('Pagamento de carta ja processado.');
+    } else if (action === 'PAY_BANK') {
+        if (draftPlayer.balance >= amount) {
+            if (!payNow(player.id, 'bank', amount, 'bank')) throw new Error('Pagamento de carta ja processado.');
+        } else queuePayment(draft, { id: `${drawEvent.id}:bank`, type: 'cardPayment', playerId: player.id, recipientId: 'bank', amount, description: `${player.name} deve ${amount} ao banco pela carta ${card.id}.`, cardId: card.id, cardAction: action });
+    } else {
+        const otherPlayers = draft.players.filter(candidate => candidate.active && candidate.id !== player.id);
+        const transfers = action === 'RECEIVE_FROM_ALL_PLAYERS'
+            ? otherPlayers.map(candidate => ({ from: candidate.id, to: player.id }))
+            : otherPlayers.map(candidate => ({ from: player.id, to: candidate.id }));
+        const total = BigInt(amount) * BigInt(transfers.length);
+        if (action === 'PAY_ALL_PLAYERS' && total > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Valor de carta fora do limite permitido.');
+        if (action === 'PAY_ALL_PLAYERS' && BigInt(player.balance) < total) {
+            for (const [index, transfer] of transfers.entries()) queuePayment(draft, { id: `${drawEvent.id}:${index}`, type: 'cardPayment', playerId: player.id, recipientId: transfer.to, amount, description: `${player.name} deve ${amount} a ${draft.players.find(candidate => candidate.id === transfer.to)!.name} pela carta ${card.id}.`, cardId: card.id, cardAction: action });
+        } else {
+            let queued = false;
+            for (const [index, transfer] of transfers.entries()) {
+                const payer = draft.players.find(candidate => candidate.id === transfer.from)!;
+                if (action === 'RECEIVE_FROM_ALL_PLAYERS' && (queued || payer.balance < amount)) {
+                    queued = true;
+                    queuePayment(draft, { id: `${drawEvent.id}:${index}`, type: 'cardPayment', playerId: payer.id, recipientId: player.id, amount, description: `${payer.name} deve ${amount} a ${player.name} pela carta ${card.id}.`, cardId: card.id, cardAction: action });
+                } else if (!payNow(transfer.from, transfer.to, amount, String(index))) throw new Error('Pagamento entre jogadores ja processado.');
+            }
+        }
+    }
+    Object.assign(state, draft);
+    return state.pendingPayments.length ? state : advanceAfterLanding(state, state.players.find(candidate => candidate.id === player.id)!);
+}
+
+function drawRandomFinancialCard(state: GameState, player: GamePlayer) {
+    const draft = structuredClone(state);
+    if (draft.achievementDeck.length + draft.unexpectedDeck.length === 0) {
+        for (const category of ['achievement', 'unexpected'] as const) {
+            const deckKey = category === 'achievement' ? 'achievementDeck' : 'unexpectedDeck';
+            const discardKey = category === 'achievement' ? 'achievementDiscard' : 'unexpectedDiscard';
+            const cards = draft[discardKey].length ? [...draft[discardKey]] : FINANCIAL_CARDS.filter(card => card.category === category).map(card => card.id);
+            for (let index = cards.length - 1; index > 0; index--) {
+                const swap = randomInt(index + 1);
+                [cards[index], cards[swap]] = [cards[swap], cards[index]];
+            }
+            draft[deckKey] = cards;
+            draft[discardKey] = [];
+        }
+    }
+    const achievementCount = draft.achievementDeck.length;
+    const total = achievementCount + draft.unexpectedDeck.length;
+    if (!total) throw new Error('Os baralhos nao possuem cartas.');
+    const category = randomInt(total) < achievementCount ? 'achievement' : 'unexpected';
+    const draftPlayer = draft.players.find(candidate => candidate.id === player.id)!;
+    drawFinancialCard(draft, draftPlayer, category);
+    Object.assign(state, draft);
+    return state;
+}
+
+export function useSpecialCard(state: GameState, board: BoardDefinition, actorId: string, instanceId: string, propertyId?: string): GameState {
+    if (state.status !== 'playing') throw new Error('A partida terminou.');
+    const player = requireActivePlayer(state, actorId);
+    const instance = state.specialCards.find(card => card.instanceId === instanceId && card.ownerId === actorId);
+    const definition = instance && getFinancialCard(instance.cardId);
+    if (!instance || !definition || definition.kind !== 'special' || !definition.specialType) throw new Error('Carta especial nao pertence a este jogador.');
+    const draft = structuredClone(state);
+    const draftInstance = draft.specialCards.find(card => card.instanceId === instanceId && card.ownerId === actorId)!;
+    const draftPlayer = draft.players.find(candidate => candidate.id === actorId)!;
+    if (definition.specialType === 'HABEAS_CORPUS') {
+        if (!draftPlayer.jailed) throw new Error('Habeas Corpus so pode ser usado quando voce estiver na prisao.');
+        draftPlayer.jailed = false;
+        draftPlayer.jailAttempts = 0;
+        draftPlayer.currentJailFee = board.jailFee;
+        draft.specialCards = draft.specialCards.filter(card => card.instanceId !== instanceId);
+        recordEvent(draft, 'cardUsed', actorId, `${draftPlayer.name} usa Habeas Corpus e sai da prisao.`, { cardId: definition.id, instanceId, specialType: definition.specialType });
+        Object.assign(state, draft);
+        if (state.currentPlayerId === actorId) {
+            state.pendingAction = null;
+            return nextPlayer(state, `${draftPlayer.name} sai da prisao usando uma carta especial.`);
+        }
+        return state;
+    }
+    if (!propertyId) throw new Error('Selecione um imovel para usar esta carta.');
+    const property = board.properties.find(candidate => candidate.id === propertyId);
+    const ownerId = draft.propertyOwners[propertyId];
+    const owner = draft.players.find(candidate => candidate.id === ownerId && candidate.active);
+    if (!property || !owner || owner.id === actorId) throw new Error('Escolha um imovel de outro jogador ativo.');
+    if ((draft.houses[propertyId] ?? 0) > 0) throw new Error('Imoveis com casas ou hoteis nao podem ser adquiridos por esta carta.');
+    if (draftPlayer.balance < property.price) throw new Error('Saldo insuficiente para comprar este imovel.');
+    const mortgage = draft.mortgages[propertyId];
+    if (mortgage) {
+        const preview = propertySalePreview(draft, board, propertyId, property.price);
+        if (!applyTransaction(draft, 'mortgageSettlement', actorId, 'bank', preview.settlement, `${draftPlayer.name} quita a hipoteca de ${property.name} com uma carta especial.`, `special-card:${instanceId}:mortgage`, { propertyId, payout: mortgage.payout, interest: mortgage.interest, settlement: mortgage.settlement })) throw new Error('Quitacao da hipoteca ja processada.');
+        if (!applyTransaction(draft, 'propertyTransfer', actorId, owner.id, preview.sellerProceeds, `${draftPlayer.name} usa uma carta especial para comprar ${property.name} por ${property.price}; ${preview.settlement} quitam a hipoteca.`, `special-card:${instanceId}:purchase`, { propertyId, negotiatedPrice: property.price, settlement: preview.settlement, sellerProceeds: preview.sellerProceeds, forcePurchase: true })) throw new Error('Compra da propriedade ja processada.');
+        delete draft.mortgages[propertyId];
+    } else if (!applyTransaction(draft, 'propertyTransfer', actorId, owner.id, property.price, `${draftPlayer.name} usa uma carta especial para comprar ${property.name} por ${property.price}.`, `special-card:${instanceId}:purchase`, { propertyId, negotiatedPrice: property.price, forcePurchase: true })) {
+        throw new Error('Compra da propriedade ja processada.');
+    }
+    draft.propertyOwners[propertyId] = actorId;
+    draft.specialCards = draft.specialCards.filter(card => card.instanceId !== instanceId);
+    recordEvent(draft, 'cardUsed', actorId, `${draftPlayer.name} usa uma carta especial para adquirir ${property.name}.`, { cardId: definition.id, instanceId, specialType: definition.specialType, propertyId, amount: property.price, mortgageSettlement: mortgage?.settlement ?? 0 });
+    Object.assign(state, draft);
+    return state;
+}
+
+export function offerSpecialCard(state: GameState, sellerId: string, instanceId: string, buyerId: string, amount: number): GameState {
+    requireActivePlayer(state, sellerId);
+    if (state.status !== 'playing' || state.pendingCardOffer) throw new Error('Resolva a oferta de carta atual antes de criar outra.');
+    if (!Number.isSafeInteger(amount) || amount < 0) throw new Error('Informe um preco valido para a carta.');
+    if (sellerId === buyerId || !state.players.some(player => player.id === buyerId && player.active)) throw new Error('Selecione outro jogador ativo.');
+    if (!state.specialCards.some(card => card.instanceId === instanceId && card.ownerId === sellerId)) throw new Error('Carta especial nao pertence a este jogador.');
+    if (state.players.find(player => player.id === buyerId)!.balance < amount) throw new Error('O comprador nao possui saldo suficiente.');
+    state.pendingCardOffer = { id: randomUUID(), cardInstanceId: instanceId, sellerId, buyerId, amount };
+    recordEvent(state, 'specialCardTransfer', sellerId, 'Oferta de carta especial enviada.', { offerId: state.pendingCardOffer.id, instanceId, buyerId, amount, accepted: false });
+    return state;
+}
+
+export function respondSpecialCardOffer(state: GameState, buyerId: string, offerId: string, accept: boolean): GameState {
+    const offer = state.pendingCardOffer;
+    if (state.status !== 'playing' || !offer || offer.buyerId !== buyerId || offer.id !== offerId) throw new Error('Oferta de carta especial desatualizada ou inexistente.');
+    const card = state.specialCards.find(candidate => candidate.instanceId === offer.cardInstanceId && candidate.ownerId === offer.sellerId);
+    const buyer = state.players.find(candidate => candidate.id === buyerId && candidate.active);
+    const seller = state.players.find(candidate => candidate.id === offer.sellerId && candidate.active);
+    if (!card || !buyer || !seller) throw new Error('Carta ou jogador indisponivel.');
+    if (!accept) {
+        state.pendingCardOffer = null;
+        recordEvent(state, 'specialCardTransfer', buyerId, 'Oferta de carta especial recusada.', { offerId, instanceId: offer.cardInstanceId, sellerId: seller.id, accepted: false });
+        return state;
+    }
+    const draft = structuredClone(state);
+    const draftOffer = draft.pendingCardOffer!;
+    if (!applyTransaction(draft, 'specialCardTransfer', buyerId, seller.id, offer.amount, `${buyer.name} compra uma carta especial de ${seller.name} por ${offer.amount}.`, offer.id, { cardId: card.cardId, instanceId: card.instanceId })) throw new Error('Transferencia da carta ja processada.');
+    draft.specialCards.find(candidate => candidate.instanceId === card.instanceId)!.ownerId = buyerId;
+    draft.pendingCardOffer = null;
+    recordEvent(draft, 'specialCardTransfer', buyerId, 'Carta especial transferida.', { offerId, instanceId: card.instanceId, sellerId: seller.id, accepted: true, amount: offer.amount });
+    Object.assign(state, draft);
+    return state;
+}
+
 export function finishTurn(state: GameState, actorId: string): GameState {
     if (state.status !== 'playing' || state.phase !== 'awaitingAction' || state.currentPlayerId !== actorId || state.pendingAction || state.pendingLoan || state.pendingOffer || state.pendingPayments.length) throw new Error('Role os dados e resolva as acoes pendentes antes de encerrar a vez.');
     const player = state.players.find(candidate => candidate.id === actorId)!;
@@ -659,6 +875,8 @@ function resolvePropertyLanding(state: GameState, board: BoardDefinition, player
 }
 
 function resolveSpecialLanding(state: GameState, board: BoardDefinition, player: GamePlayer, space: Exclude<BoardSpace, { type: 'property' }>): GameState {
+    if (space.type === 'achievement' || space.type === 'unexpected') return drawFinancialCard(state, player, space.type);
+    if (space.type === 'random') return drawRandomFinancialCard(state, player);
     if (space.type === 'goToJail') {
         player.position = board.spaces.findIndex(value => value.type === 'jail');
         player.jailed = true;
@@ -808,13 +1026,13 @@ export function respondPropertyOffer(state: GameState, ownerId: string, accept: 
 export function resolveRent(state: GameState, board: BoardDefinition, actorId: string, paymentId?: string): GameState {
     const action = state.pendingAction;
     const payment = state.pendingPayments[0];
-    if (state.phase !== 'awaitingDebtResolution' || !action || !['rent', 'tax', 'loanInstallment'].includes(action.type) || action.playerId !== actorId || !payment || payment.playerId !== actorId || action.paymentId !== payment.id || (paymentId !== undefined && payment.id !== paymentId)) throw new Error('Nenhum pagamento pendente.');
+    if (state.phase !== 'awaitingDebtResolution' || !action || !['rent', 'tax', 'loanInstallment', 'cardPayment'].includes(action.type) || action.playerId !== actorId || !payment || payment.playerId !== actorId || action.paymentId !== payment.id || (paymentId !== undefined && payment.id !== paymentId)) throw new Error('Nenhum pagamento pendente.');
     const player = state.players.find(value => value.id === actorId)!;
     if (player.balance < payment.amount) throw new Error('Saldo insuficiente. Solicite um emprestimo ou liquide um ativo antes de pagar.');
     const installmentLoan = payment.type === 'loanInstallment' && payment.loanId ? state.loans.find(candidate => candidate.id === payment.loanId) : undefined;
     if (payment.type === 'loanInstallment' && (!installmentLoan || installmentLoan.installmentsRemaining <= 0)) throw new Error('Este emprestimo nao possui parcelas pendentes.');
-    const transactionType = payment.type === 'loanInstallment' ? 'repayment' : payment.type;
-    if (!applyTransaction(state, transactionType, actorId, payment.recipientId, payment.amount, `${player.name} confirma e paga ${payment.amount}.`, payment.id)) throw new Error('Este pagamento ja foi processado.');
+    const transactionType = payment.type === 'loanInstallment' ? 'repayment' : payment.type === 'cardPayment' ? 'cardAction' : payment.type;
+    if (!applyTransaction(state, transactionType, actorId, payment.recipientId, payment.amount, `${player.name} confirma e paga ${payment.amount}.`, payment.id, { cardId: payment.cardId ?? '', cardAction: payment.cardAction ?? '' })) throw new Error('Este pagamento ja foi processado.');
     if (installmentLoan) {
         installmentLoan.installmentsRemaining--;
         installmentLoan.outstanding = Math.max(0, installmentLoan.outstanding - payment.amount);
@@ -845,7 +1063,7 @@ export function declineBail(state: GameState, board: BoardDefinition, actorId: s
 
 export function takeBankLoan(state: GameState, board: BoardDefinition, actorId: string, requestedAmount?: number, installments = 1): GameState {
     const action = state.pendingAction;
-    const paymentActionPending = action && ['rent', 'tax', 'loanInstallment'].includes(action.type) && action.playerId === actorId && state.phase === 'awaitingDebtResolution';
+    const paymentActionPending = action && ['rent', 'tax', 'loanInstallment', 'cardPayment'].includes(action.type) && action.playerId === actorId && state.phase === 'awaitingDebtResolution';
     const pendingFinancing = action && (action.type === 'buy' ? action.playerId === actorId && state.phase === 'awaitingAction' : paymentActionPending);
     const voluntaryFinancing = !action && state.phase === 'awaitingAction' && state.currentPlayerId === actorId;
     if (!pendingFinancing && !voluntaryFinancing) throw new Error('Nenhuma acao pendente para financiar.');
@@ -864,7 +1082,7 @@ export function takeBankLoan(state: GameState, board: BoardDefinition, actorId: 
 
 export function requestPlayerLoan(state: GameState, board: BoardDefinition, borrowerId: string, lenderId: string, requestedPrincipal?: number, installments = 1, requestedInterestRate = board.bankInterestRate): GameState {
     const action = state.pendingAction;
-    const paymentActionPending = action && ['rent', 'tax', 'loanInstallment'].includes(action.type) && action.playerId === borrowerId && state.phase === 'awaitingDebtResolution';
+    const paymentActionPending = action && ['rent', 'tax', 'loanInstallment', 'cardPayment'].includes(action.type) && action.playerId === borrowerId && state.phase === 'awaitingDebtResolution';
     const pendingFinancing = action && (action.type === 'buy' ? action.playerId === borrowerId && state.phase === 'awaitingAction' : paymentActionPending);
     const voluntaryFinancing = !action && state.phase === 'awaitingAction' && state.currentPlayerId === borrowerId;
     if (!pendingFinancing && !voluntaryFinancing) throw new Error('Nenhuma acao pendente para financiar.');
@@ -1064,7 +1282,7 @@ export function repayLoan(state: GameState, actorId: string, loanId: string): Ga
 
 export function declareBankruptcy(state: GameState, board: BoardDefinition, actorId: string): GameState {
     const action = state.pendingAction;
-    if (state.status !== 'playing' || state.phase !== 'awaitingDebtResolution' || !action || !['rent', 'tax', 'loanInstallment'].includes(action.type) || action.playerId !== actorId || state.currentPlayerId !== actorId) throw new Error('Nao ha divida obrigatoria para declarar falencia.');
+    if (state.status !== 'playing' || state.phase !== 'awaitingDebtResolution' || !action || !['rent', 'tax', 'loanInstallment', 'cardPayment'].includes(action.type) || action.playerId !== actorId || (action.type !== 'cardPayment' && state.currentPlayerId !== actorId)) throw new Error('Nao ha divida obrigatoria para declarar falencia.');
     const player = state.players.find(candidate => candidate.id === actorId)!;
     if (player.balance >= action.amount) throw new Error('Voce ainda pode pagar esta divida.');
     const pendingPayment = state.pendingPayments[0];
@@ -1104,8 +1322,10 @@ export function declareBankruptcy(state: GameState, board: BoardDefinition, acto
     player.skipTurns = 0;
     state.pendingAction = null;
     state.pendingLoan = null;
+    state.pendingCardOffer = null;
+    state.specialCards = state.specialCards.filter(card => card.ownerId !== actorId);
     state.pendingPayments = [];
     state.pendingLandingPosition = null;
     recordEvent(state, 'bankruptcy', actorId, `${player.name} declara falencia. Propriedades transferidas ao credor; edificios demolidos e dividas pessoais baixadas.`, { creditorId: creditor });
-    return nextPlayer(state, `${player.name} deixa a partida.`);
+    return state.currentPlayerId === actorId ? nextPlayer(state, `${player.name} deixa a partida.`) : finishIfWinner(state) ? state : state;
 }

@@ -86,6 +86,15 @@ export class RoomsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @SubscribeMessage('game:investment-early-withdraw')
     withdrawInvestmentEarly(@ConnectedSocket() socket: Socket, @MessageBody() input: unknown) { return this.gameAction(socket, 'game:investment-early-withdraw', input); }
 
+    @SubscribeMessage('game:use-special-card')
+    useSpecialCard(@ConnectedSocket() socket: Socket, @MessageBody() input: unknown) { return this.gameAction(socket, 'game:use-special-card', input); }
+
+    @SubscribeMessage('game:offer-special-card')
+    offerSpecialCard(@ConnectedSocket() socket: Socket, @MessageBody() input: unknown) { return this.gameAction(socket, 'game:offer-special-card', input); }
+
+    @SubscribeMessage('game:respond-special-card-offer')
+    respondSpecialCardOffer(@ConnectedSocket() socket: Socket, @MessageBody() input: unknown) { return this.gameAction(socket, 'game:respond-special-card-offer', input); }
+
     @SubscribeMessage('game:finish-turn')
     finishTurn(@ConnectedSocket() socket: Socket) { return this.gameAction(socket, 'game:finish-turn'); }
 

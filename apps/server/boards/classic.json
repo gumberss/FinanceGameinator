@@ -191,6 +191,30 @@
                 "en": "Bonus"
             },
             "amount": 10000
+        },
+        {
+            "id": "achievement-card",
+            "type": "achievement",
+            "name": "Conquista",
+            "nameTranslations": {
+                "en": "Achievement"
+            }
+        },
+        {
+            "id": "unexpected-card",
+            "type": "unexpected",
+            "name": "Imprevisto",
+            "nameTranslations": {
+                "en": "Unexpected event"
+            }
+        },
+        {
+            "id": "random-card",
+            "type": "random",
+            "name": "Imprevisto ou Conquista",
+            "nameTranslations": {
+                "en": "Unexpected or Achievement"
+            }
         }
     ],
     "properties": [

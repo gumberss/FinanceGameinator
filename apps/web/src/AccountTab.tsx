@@ -3,7 +3,7 @@ import { Banknote, CalendarDays, Check, ChevronDown, HandCoins, Landmark, Loader
 import type { Locale, TranslationKey } from './i18n';
 
 type Loan = { id: string; type: string; lenderId: string; principal: number; interestRate: number; installmentsTotal: number; installmentsRemaining: number; installmentAmount: number; outstanding: number };
-type Payment = { id: string; type: 'rent' | 'tax' | 'loanInstallment'; amount: number; recipientName: string; installmentNumber?: number; installmentsTotal?: number; outstanding?: number };
+type Payment = { id: string; type: 'rent' | 'tax' | 'loanInstallment' | 'cardPayment'; amount: number; recipientName: string; installmentNumber?: number; installmentsTotal?: number; outstanding?: number };
 type PendingLoan = { id: string; status: string; lenderId: string; borrowerId: string; requestedAmount: number; installmentsTotal: number; requestedInterestRate: number; principal: number | null; interestRate: number | null };
 type LoanTerms = { principal: number; interestRate: number; installmentsTotal: number; installmentAmount: number; totalRepayment: number };
 type PlayerOption = { id: string; name: string; balance: number };

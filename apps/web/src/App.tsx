@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowDownToLine, ArrowLeft, ArrowRight, Banknote, Check, ChevronDown, Copy, Crown, Dice1, Dice2, Dice3, Dice4, Dice5, Dice6, DoorOpen, Eye, EyeOff, HandCoins, HeartHandshake, House, KeyRound, Landmark, Languages, LoaderCircle, LockKeyhole, LogOut, Map, Play, Plus, Users, Wallet, Wifi, WifiOff, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeft, ArrowRight, Banknote, Check, ChevronDown, Copy, CreditCard, Crown, Dice1, Dice2, Dice3, Dice4, Dice5, Dice6, DoorOpen, Eye, EyeOff, HandCoins, HeartHandshake, House, KeyRound, Landmark, Languages, LoaderCircle, LockKeyhole, LogOut, Map, Play, Plus, Users, Wallet, Wifi, WifiOff, X } from 'lucide-react';
 import { io, type Socket } from 'socket.io-client';
 import { BoardScene } from './BoardScene';
 import { AccountTab } from './AccountTab';
 import { QualityOfLifeTab } from './QualityOfLifeTab';
 import { PropertyFinance } from './PropertyFinance';
+import { SpecialCardsTab } from './SpecialCardsTab';
 import { translate, translateGameEvent, translateServerError, translateTransaction, type Locale, type TranslationKey } from './i18n';
 
 type PropertyDefinition = { id: string; name: string; nameTranslations?: Partial<Record<Locale, string>>; image: string; color: string; group: string; price: number; rent: number; houseCost: number; hotelCost: number; rentSchedule: number[] };
@@ -18,14 +19,16 @@ type PlayerGameState = { id: string; name: string; color: string; position: numb
 type Loan = { id: string; type: string; lenderId: string; borrowerId: string; principal: number; interestRate: number; installmentsTotal: number; installmentsRemaining: number; installmentAmount: number; outstanding: number };
 type Investment = { id: string; investorId: string; productId: string; productName: string; productNameEnglish: string; principal: number; rateBpsPerCycle: number; interestMethod: 'simple' | 'compound'; termCycles: number; allowEarlyWithdrawal: boolean; earlyWithdrawalPenaltyBps: number; maturityBehavior: 'claimWithConfirmation'; maturityPayout: 'together' | 'separate'; creationCycle: number; maturityCycle: number; lastAccruedCycle: number; accruedInterest: number; estimatedMaturityAmount: number; maturityAmount: number | null; principalClaimed: boolean; interestClaimed: boolean; status: 'active' | 'matured' | 'claimed' | 'withdrawnEarly' };
 type InvestmentTerms = { principal: number; interestAmount: number; maturityAmount: number; rateBpsPerCycle: number; termCycles: number; interestMethod: 'simple' | 'compound' };
-type Payment = { id: string; type: 'rent' | 'tax' | 'loanInstallment'; playerId: string; recipientId: string; amount: number; description: string; propertyId?: string; loanId?: string };
+type Payment = { id: string; type: 'rent' | 'tax' | 'loanInstallment' | 'cardPayment'; playerId: string; recipientId: string; amount: number; description: string; propertyId?: string; loanId?: string; cardId?: string };
 type Game = { boardId: string; status: 'playing' | 'finished'; winnerId: string | null; players: PlayerGameState[]; currentPlayerId: string; phase: string; propertyOwners: Record<string, string>; houses: Record<string, number>; mortgages: Record<string, { id: string; originalPrice: number; payout: number; interest: number; settlement: number }>; loans: Loan[]; investments: Investment[]; pendingAction: { type: string; playerId: string; propertyId?: string; amount: number; ownerId?: string; paymentId?: string; loanId?: string } | null; pendingLoan: { id: string; lenderId: string; borrowerId: string; requestedAmount: number; installmentsTotal: number; requestedInterestRate: number; principal: number | null; interestRate: number | null; status: string } | null; pendingOffer: { id: string; propertyId: string; buyerId: string; ownerId: string; amount: number } | null; pendingPayments: Payment[]; pendingLandingPosition: number | null; offersThisTurn: number; builtThisTurn: boolean; startCrossings: Record<string, number>; lastRoll: [number, number] | null; log: string[]; events: { id: string; sequence: number; type: string; playerId: string | null; message: string; details: Record<string, string | number | boolean | null> }[]; transactions: { id: string; type: string; from: string; to: string; amount: number; description: string; details?: Record<string, string | number | boolean | null> }[] };
+type GameCardData = { specialCards: { instanceId: string; cardId: string; ownerId: string }[]; pendingCardOffer: { id: string; cardInstanceId: string; sellerId: string; buyerId: string; amount: number } | null };
 type Room = { code: string; status: 'waiting' | 'started'; ownerId: string; players: { id: string; name: string; online: boolean; color: string }[]; game: Game | null };
 type Session = { token: string; playerId: string; room: Room; recoveryReady?: boolean; recoveryKey?: string };
 type Reply = { ok: boolean; room?: Room; error?: string };
 type Screen = 'home' | 'create' | 'join' | 'recover' | 'room';
 const storageKey = 'finance-gameinator.session';
 const languageStorageKey = 'finance-gameinator.language';
+const defaultBoardId = 'lages';
 const tokenColors = ['#e98570', '#547c9b', '#76955f', '#bb925b', '#9275a3', '#4caaa1', '#d16c94', '#5b6676'];
 const dieFaceIcons = [Dice1, Dice2, Dice3, Dice4, Dice5, Dice6];
 
@@ -67,14 +70,14 @@ export function App() {
     const [copied, setCopied] = useState(false);
     const [confirmLeave, setConfirmLeave] = useState(false);
     const [recoveryKeyInput, setRecoveryKeyInput] = useState('');
-    const [recoveryKeyToSave, setRecoveryKeyToSave] = useState<{ key: string; rotated: boolean } | null>(() => {
-        const key = storedSession()?.recoveryKey;
-        return key ? { key, rotated: false } : null;
-    });
+    const [recoveryKeyToSave, setRecoveryKeyToSave] = useState<string | null>(() => storedSession()?.recoveryKey ?? null);
     const [recoveryKeyCopied, setRecoveryKeyCopied] = useState(false);
+    const [seatCodesOpen, setSeatCodesOpen] = useState(false);
+    const [seatCodes, setSeatCodes] = useState<Record<string, string>>({});
+    const [copiedSeatId, setCopiedSeatId] = useState<string | null>(null);
     const [boards, setBoards] = useState<Board[]>([]);
     const [selectedBoardId, setSelectedBoardId] = useState('');
-    const [gameTab, setGameTab] = useState<'board' | 'account' | 'bank' | 'investments' | 'quality' | 'properties'>('board');
+    const [gameTab, setGameTab] = useState<'board' | 'account' | 'bank' | 'investments' | 'quality' | 'properties' | 'cards'>('board');
     const [confirmPaymentId, setConfirmPaymentId] = useState<string | null>(null);
     const [loanPrincipal, setLoanPrincipal] = useState('');
     const [loanRate, setLoanRate] = useState('10');
@@ -89,6 +92,7 @@ export function App() {
     const [propertyOfferAmount, setPropertyOfferAmount] = useState('');
     const [mortgageConfirmation, setMortgageConfirmation] = useState<{ propertyId: string; operationId: string } | null>(null);
     const [bankSalePropertyId, setBankSalePropertyId] = useState<string | null>(null);
+    const [cardRevealEventId, setCardRevealEventId] = useState<string | null>(null);
     const socketRef = useRef<Socket | null>(null);
     const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const t = (key: TranslationKey, values: Record<string, string | number | boolean> = {}) => translate(locale, key, values);
@@ -101,7 +105,7 @@ export function App() {
                 const summaries = await (await fetch('/api/boards')).json() as { id: string }[];
                 const configurations = await Promise.all(summaries.map(async summary => await (await fetch(`/api/boards/${encodeURIComponent(summary.id)}`)).json() as Board));
                 setBoards(configurations);
-                setSelectedBoardId(current => current || configurations[0]?.id || '');
+                setSelectedBoardId(current => current || configurations.find(board => board.id === defaultBoardId)?.id || configurations[0]?.id || '');
             } catch { setError(translate(locale, 'error.request')); }
         };
         void loadBoards();
@@ -129,7 +133,7 @@ export function App() {
         const clearSession = (message: string) => {
             sessionStorage.removeItem(storageKey);
             setSession(null); setRoom(null); setBusy(false); setConfirmLeave(false);
-            setRecoveryKeyToSave(null);
+            setRecoveryKeyToSave(null); setSeatCodesOpen(false); setSeatCodes({});
             history.replaceState(null, '', '/'); setScreen('home'); setError(translateServerError(locale, message));
         };
         socket.on('connect', () => { setConnection('online'); setError(''); });
@@ -144,7 +148,7 @@ export function App() {
     }, [session]);
 
     useEffect(() => {
-        if (!session || session.recoveryReady) return;
+        if (!session || session.recoveryReady || session.room.ownerId !== session.playerId) return;
         const controller = new AbortController();
         void fetch('/api/rooms/recovery-key', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -156,7 +160,7 @@ export function App() {
             const upgradedSession = { ...session, recoveryReady: true, ...(result.recoveryKey ? { recoveryKey: result.recoveryKey } : {}) };
             sessionStorage.setItem(storageKey, JSON.stringify(upgradedSession));
             setSession(upgradedSession);
-            if (result.recoveryKey) setRecoveryKeyToSave({ key: result.recoveryKey, rotated: false });
+            if (result.recoveryKey) setRecoveryKeyToSave(result.recoveryKey);
         }).catch(() => { if (!controller.signal.aborted) setError(t('error.server')); });
         return () => controller.abort();
     }, [session]);
@@ -175,12 +179,12 @@ export function App() {
             });
             const result = await response.json() as Session & { recoveryKey?: string; message?: string };
             if (!response.ok) throw new Error(result.message ?? 'Nao foi possivel entrar na sala.');
-            const recoveryKey = result.recoveryKey ?? (screen === 'recover' ? recoveryKeyInput.trim() : undefined);
+            const recoveryKey = result.recoveryKey;
             const nextSession: Session = { token: result.token, playerId: result.playerId, room: result.room, recoveryReady: true, ...(recoveryKey ? { recoveryKey } : {}) };
             sessionStorage.setItem(storageKey, JSON.stringify(nextSession));
             if (screen !== 'recover') localStorage.setItem('finance-gameinator.name', name.trim());
             setSession(nextSession); setRoom(result.room); navigate('room', result.room.code);
-            if (recoveryKey) setRecoveryKeyToSave({ key: recoveryKey, rotated: false });
+            if (recoveryKey) setRecoveryKeyToSave(recoveryKey);
         } catch (failure) {
             setError(failure instanceof Error && failure.name !== 'TimeoutError' && failure.name !== 'TypeError' ? translateServerError(locale, failure.message) : t('error.server'));
         } finally { setBusy(false); }
@@ -240,31 +244,36 @@ export function App() {
         } catch { setError(`${t('error.copyCode')} ${room!.code}`); }
     };
 
-    const rotateRecoveryKey = async () => {
+    const issueSeatCode = async (playerId: string) => {
         if (!session) return;
         setBusy(true); setError('');
         try {
             const response = await fetch('/api/rooms/recovery-key', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ code: session.room.code, token: session.token, rotate: true }),
+                body: JSON.stringify({ code: session.room.code, token: session.token, playerId, rotate: true }),
                 signal: AbortSignal.timeout(10_000),
             });
             const result = await response.json() as { recoveryKey?: string; message?: string };
             if (!response.ok || !result.recoveryKey) throw new Error(result.message ?? t('error.request'));
-            const rotatedSession = { ...session, recoveryReady: true, recoveryKey: result.recoveryKey };
-            sessionStorage.setItem(storageKey, JSON.stringify(rotatedSession));
-            setSession(rotatedSession);
-            setRecoveryKeyToSave({ key: result.recoveryKey, rotated: true });
-            setRecoveryKeyCopied(false);
+            setSeatCodes(current => ({ ...current, [playerId]: result.recoveryKey! }));
         } catch (failure) {
             setError(failure instanceof Error && failure.name !== 'TimeoutError' && failure.name !== 'TypeError' ? translateServerError(locale, failure.message) : t('error.server'));
         } finally { setBusy(false); }
     };
 
+    const copySeatCode = async (playerId: string) => {
+        try {
+            await navigator.clipboard.writeText(seatCodes[playerId]);
+            setCopiedSeatId(playerId);
+        } catch { setError(t('error.copyRecovery')); }
+    };
+
+    const closeSeatCodes = () => { setSeatCodesOpen(false); setSeatCodes({}); setCopiedSeatId(null); };
+
     const copyRecoveryKey = async () => {
         if (!recoveryKeyToSave) return;
         try {
-            await navigator.clipboard.writeText(recoveryKeyToSave.key);
+            await navigator.clipboard.writeText(recoveryKeyToSave);
             setRecoveryKeyCopied(true);
         } catch { setError(t('error.copyRecovery')); }
     };
@@ -285,6 +294,7 @@ export function App() {
     const online = room?.players.filter(player => player.online).length ?? 0;
     const canStart = room && isOwner && connection === 'online' && room.players.length >= 2 && room.players.every(player => player.online) && room.status === 'waiting';
     const game = room?.game ?? null;
+    const cardState = game as (Game & GameCardData) | null;
     const board = boards.find(candidate => candidate.id === game?.boardId);
     const boardTitle = board ? localizedName(board, locale) : '';
     const me = game?.players.find(player => player.id === session?.playerId);
@@ -303,12 +313,33 @@ export function App() {
     const pendingPayment = game?.pendingPayments[0] ?? null;
     const paymentLoan = pendingPayment?.loanId ? game?.loans.find(loan => loan.id === pendingPayment.loanId) : undefined;
     const paymentRecipientName = pendingPayment?.recipientId === 'bank' ? t('property.bank') : game?.players.find(player => player.id === pendingPayment?.recipientId)?.name ?? '';
-    const paymentCard = game && pendingPayment && pendingPayment.playerId === session?.playerId && me ? <section className="action-card payment-card"><div className="eyebrow">{pendingPayment.type === 'loanInstallment' ? t('payment.installment') : t('payment.pending')}</div><h2>{money(pendingPayment.amount)}</h2><p>{pendingPayment.type === 'rent' ? t('payment.rentTo', { player: paymentRecipientName }) : pendingPayment.type === 'tax' ? t('payment.bankTax') : t('payment.installmentDetails', { number: paymentLoan ? paymentLoan.installmentsTotal - paymentLoan.installmentsRemaining + 1 : 1, total: paymentLoan?.installmentsTotal ?? 1, balance: money(paymentLoan?.outstanding ?? 0) })}</p>{me.balance >= pendingPayment.amount ? confirmPaymentId === pendingPayment.id ? <div className="payment-confirm"><p>{t('payment.confirmPrompt', { amount: money(pendingPayment.amount) })}</p><div className="action-buttons"><button className="button primary" disabled={busy || game.phase !== 'awaitingDebtResolution'} onClick={() => { void gameAction('game:pay', { paymentId: pendingPayment.id }); setConfirmPaymentId(null); }}><Check size={18} />{t('payment.confirm')}</button><button className="button secondary" disabled={busy} onClick={() => setConfirmPaymentId(null)}><X size={16} />{t('leave.cancel')}</button></div></div> : <button className="button primary full-button" disabled={busy || game.phase !== 'awaitingDebtResolution'} onClick={() => setConfirmPaymentId(pendingPayment.id)}><Check size={18} />{t('payment.payNow')}</button> : <><p>{t('payment.shortfall', { amount: money(pendingPayment.amount - me.balance) })}</p><button className="button secondary full-button" onClick={() => setGameTab('bank')}>{t('loan.request')}</button><button className="button danger full-button" disabled={busy} onClick={() => gameAction('game:declare-bankruptcy')}>{t('payment.bankruptcy')}</button></>}</section> : null;
+    const paymentCard = game && pendingPayment && pendingPayment.playerId === session?.playerId && me ? <section className="action-card payment-card"><div className="eyebrow">{pendingPayment.type === 'loanInstallment' ? t('payment.installment') : pendingPayment.type === 'cardPayment' ? t('cards.paymentDue') : t('payment.pending')}</div><h2>{money(pendingPayment.amount)}</h2><p>{pendingPayment.type === 'rent' ? t('payment.rentTo', { player: paymentRecipientName }) : pendingPayment.type === 'tax' ? t('payment.bankTax') : pendingPayment.type === 'cardPayment' ? t('cards.paymentTo', { recipient: paymentRecipientName }) : t('payment.installmentDetails', { number: paymentLoan ? paymentLoan.installmentsTotal - paymentLoan.installmentsRemaining + 1 : 1, total: paymentLoan?.installmentsTotal ?? 1, balance: money(paymentLoan?.outstanding ?? 0) })}</p>{me.balance >= pendingPayment.amount ? confirmPaymentId === pendingPayment.id ? <div className="payment-confirm"><p>{t('payment.confirmPrompt', { amount: money(pendingPayment.amount) })}</p><div className="action-buttons"><button className="button primary" disabled={busy || game.phase !== 'awaitingDebtResolution'} onClick={() => { void gameAction('game:pay', { paymentId: pendingPayment.id }); setConfirmPaymentId(null); }}><Check size={18} />{t('payment.confirm')}</button><button className="button secondary" disabled={busy} onClick={() => setConfirmPaymentId(null)}><X size={16} />{t('leave.cancel')}</button></div></div> : <button className="button primary full-button" disabled={busy || game.phase !== 'awaitingDebtResolution'} onClick={() => setConfirmPaymentId(pendingPayment.id)}><Check size={18} />{t('payment.payNow')}</button> : <><p>{t('payment.shortfall', { amount: money(pendingPayment.amount - me.balance) })}</p><button className="button secondary full-button" onClick={() => setGameTab('bank')}>{t('loan.request')}</button><button className="button danger full-button" disabled={busy} onClick={() => gameAction('game:declare-bankruptcy')}>{t('payment.bankruptcy')}</button></>}</section> : null;
     const playerNames = Object.fromEntries((game?.players ?? []).map(player => [player.id, player.name]));
     const propertyNames = Object.fromEntries((board?.properties ?? []).map(property => [property.id, localizedName(property, locale)]));
     const boardNames = Object.fromEntries(boards.map(candidate => [candidate.id, localizedName(candidate, locale)]));
     const eventText = (entry: Game['events'][number]) => translateGameEvent(locale, entry, playerNames, propertyNames, boardNames, money);
     const accountTransactions = (game?.transactions ?? []).map(transaction => ({ ...transaction, description: translateTransaction(locale, transaction, playerNames, money) }));
+    const cardReveal = game?.events.find(entry => entry.id === cardRevealEventId && entry.type === 'cardDrawn');
+    const cardActionSummary = (entry: NonNullable<typeof cardReveal>) => {
+        const amount = Number(entry.details.amount ?? 0);
+        const total = Number(entry.details.totalAmount ?? amount);
+        const summary = entry.details.actionType === 'RECEIVE_FROM_BANK' ? t('cards.action.receiveBank', { amount: money(amount) })
+            : entry.details.actionType === 'RECEIVE_FROM_ALL_PLAYERS' ? t('cards.action.receiveEach', { amount: money(amount), total: money(total) })
+                : entry.details.actionType === 'PAY_BANK' ? t('cards.action.payBank', { amount: money(amount) })
+                    : entry.details.actionType === 'PAY_ALL_PLAYERS' ? t('cards.action.payEach', { amount: money(amount), total: money(total) }) : '';
+        const hasPending = game?.pendingPayments.some(payment => payment.id.startsWith(`${entry.id}:`));
+        return hasPending ? `${summary} ${t('cards.paymentQueued')}` : summary;
+    };
+    const dismissCardReveal = () => {
+        if (cardReveal) sessionStorage.setItem(`finance-gameinator.card-seen.${cardReveal.id}`, 'true');
+        setCardRevealEventId(null);
+    };
+
+    useEffect(() => {
+        if (!game || !session) return;
+        const latest = [...game.events].reverse().find(entry => entry.type === 'cardDrawn' && entry.playerId === session.playerId);
+        if (latest && sessionStorage.getItem(`finance-gameinator.card-seen.${latest.id}`) !== 'true') setCardRevealEventId(latest.id);
+    }, [game?.events.length, session?.playerId]);
 
     useEffect(() => {
         if (!board || !Number.isSafeInteger(Number(voluntaryLoanAmount)) || Number(voluntaryLoanAmount) <= 0 || !Number.isSafeInteger(Number(loanInstallments)) || Number(loanInstallments) < 1 || Number(loanInstallments) > board.loanRules.maxInstallments) { setLoanTerms(null); return; }
@@ -355,12 +386,13 @@ export function App() {
             </button>
             <span className="header-note"><span className="small-dot" /> {session ? t('header.openTable') : t('header.tagline')}</span>
             <label className="language-picker"><span className="sr-only">{t('header.language')}</span><Languages size={16} aria-hidden="true" /><select aria-label={t('header.language')} value={locale} onChange={event => setLocale(event.target.value as Locale)}><option value="pt-BR">Português</option><option value="en">English</option></select><ChevronDown size={14} aria-hidden="true" /></label>
-            {session && <button className="icon-button" title={t('recovery.rotate')} aria-label={t('recovery.rotate')} disabled={busy} onClick={() => void rotateRecoveryKey()}><KeyRound size={19} /></button>}
+            {session && isOwner && <button className="icon-button" title={t('recovery.seats')} aria-label={t('recovery.seats')} onClick={() => setSeatCodesOpen(true)}><KeyRound size={19} /></button>}
             {session && <button className="icon-button" title="Sair da sala" aria-label="Sair da sala" onClick={() => setConfirmLeave(true)}><LogOut size={20} /></button>}
         </header>
 
         <main>
             {error && <div className="error-banner" role="alert"><span>{error}</span><button className="icon-button" aria-label={t('error.dismiss')} onClick={() => setError('')}><X size={18} /></button></div>}
+            {cardReveal && <div className="modal-backdrop card-reveal-backdrop"><section className="confirm-dialog card-reveal" role="dialog" aria-modal="true" aria-labelledby="card-reveal-title"><div className="card-reveal-face"><span>{t(cardReveal.details.category === 'achievement' ? 'cards.category.achievement' : 'cards.category.unexpected')}</span><CreditCard size={30} /></div><h2 id="card-reveal-title">{t(String(cardReveal.details.titleKey) as TranslationKey)}</h2><p>{t(String(cardReveal.details.descriptionKey) as TranslationKey)}</p>{cardReveal.details.kind === 'special' ? <p className="card-reveal-result">{t('cards.added')}</p> : <p className="card-reveal-result">{cardActionSummary(cardReveal)}</p>}<button className="button primary" onClick={dismissCardReveal}>{t('cards.closeReveal')}</button></section></div>}
 
             {screen === 'home' && <section className="home-layout">
                 <div className="home-copy">
@@ -400,12 +432,12 @@ export function App() {
             </section>}
 
             {screen === 'room' && room && session && game?.status !== 'finished' && (game ? (board ? <section className="game-layout">
-                <div className="game-heading"><div><div className="eyebrow">{localizedName(board, locale).toUpperCase()}</div><h1>{gameTab === 'board' ? t('game.heading') : gameTab === 'account' ? t('account.wallet') : gameTab === 'bank' ? t('bank.title') : gameTab === 'investments' ? t('education.investmentTitle') : gameTab === 'quality' ? t('qol.intro') : t('game.propertiesTitle')}</h1></div><span className={`connection-status ${connection}`}><span className="small-dot" />{connection === 'online' ? t('room.connected') : t('room.reconnecting')}</span></div>
+                <div className="game-heading"><div><div className="eyebrow">{localizedName(board, locale).toUpperCase()}</div><h1>{gameTab === 'board' ? t('game.heading') : gameTab === 'account' ? t('account.wallet') : gameTab === 'bank' ? t('bank.title') : gameTab === 'investments' ? t('education.investmentTitle') : gameTab === 'quality' ? t('qol.intro') : gameTab === 'cards' ? t('cards.title') : t('game.propertiesTitle')}</h1></div><span className={`connection-status ${connection}`}><span className="small-dot" />{connection === 'online' ? t('room.connected') : t('room.reconnecting')}</span></div>
                 {gameTab === 'board' && <div className="game-columns">
                     <div className="board-frame"><div className="board-caption"><span>{t('game.round')}</span><span>{board.spaces.length} {t('game.spaces')}</span></div><div className="game-board">{board.spaces.map((space, index) => {
                         const property = space.type === 'property' ? board.properties.find(value => value.id === space.propertyId) : undefined;
                         const tokens = game.players.filter(player => player.position === index);
-                        const icon = space.type === 'start' ? t('space.start') : space.type === 'holiday' ? t('space.holiday') : space.type === 'jail' ? t('space.jail') : space.type === 'goToJail' ? t('space.goToJail') : space.type === 'tax' ? t('space.tax') : space.type === 'bonus' ? t('space.bonus') : property?.group;
+                        const icon = space.type === 'start' ? t('space.start') : space.type === 'holiday' ? t('space.holiday') : space.type === 'jail' ? t('space.jail') : space.type === 'goToJail' ? t('space.goToJail') : space.type === 'tax' ? t('space.tax') : space.type === 'bonus' ? t('space.bonus') : space.type === 'achievement' ? t('cards.category.achievement') : space.type === 'unexpected' ? t('cards.category.unexpected') : space.type === 'random' ? t('cards.category.random') : property?.group;
                         const tileContent = <><span className="tile-index">{index + 1}</span>{property && <span className="tile-band" style={{ background: property.color }} />}
                             <strong>{property ? localizedName(property, locale) : localizedName(space, locale)}</strong><span className="tile-kind">{property && mortgages[property.id] ? t('mortgage.status') : icon}</span>{property && <span className="tile-price">{money(property.price)}</span>}
                             <span className="tile-tokens">{tokens.map(player => <span key={player.id} className="token-mini" title={player.name} style={{ background: player.color }}>{player.name.slice(0, 1).toUpperCase()}</span>)}</span></>;
@@ -445,6 +477,7 @@ export function App() {
                 {gameTab === 'bank' && <AccountTab view="bank" locale={locale} t={t} money={money} balance={me?.balance ?? 0} phase={game.phase} activeLoans={activeLoans} investments={game.investments.filter(investment => investment.investorId === session.playerId)} transactions={accountTransactions} payment={pendingPayment && pendingPayment.playerId === session.playerId ? { id: pendingPayment.id, type: pendingPayment.type, amount: pendingPayment.amount, recipientName: pendingPayment.recipientId === 'bank' ? t('property.bank') : game.players.find(player => player.id === pendingPayment.recipientId)?.name ?? '', installmentNumber: paymentLoan ? paymentLoan.installmentsTotal - paymentLoan.installmentsRemaining + 1 : undefined, installmentsTotal: paymentLoan?.installmentsTotal, outstanding: paymentLoan?.outstanding } : null} pendingLoan={game.pendingLoan} playerId={session.playerId} playerName={me?.name ?? ''} players={game.players.filter(player => player.active).map(player => ({ id: player.id, name: player.name, balance: player.balance }))} canRequestLoan={canRequestLoan} loanAvailableThisCycle={me?.loanAvailableThisCycle ?? false} maxActiveLoans={board.loanRules.maxActiveLoans} maxInstallments={board.loanRules.maxInstallments} boardId={board.id} financialEducation={board.financialEducation} emergencyFundBalance={me?.emergencyFundBalance ?? 0} emergencyFundInterestPrevious={me?.emergencyFundInterestPrevious ?? 0} emergencyFundInterestTotal={me?.emergencyFundInterestTotal ?? 0} emergencyFundLastProcessedCycle={me?.emergencyFundLastProcessedCycle ?? 0} currentCycle={game.startCrossings[session.playerId] ?? 0} pendingObligations={game.pendingPayments.filter(payment => payment.playerId === session.playerId).reduce((sum, payment) => sum + payment.amount, 0)} canCreateInvestment={game.currentPlayerId === session.playerId && game.phase === 'awaitingAction' && !game.pendingAction && !game.pendingLoan && !game.pendingOffer} busy={busy} loanAmount={voluntaryLoanAmount} onLoanAmount={setVoluntaryLoanAmount} installments={loanInstallments} onInstallments={setLoanInstallments} interestPercent={loanRate} onInterestPercent={setLoanRate} lenderId={loanLender} onLenderId={setLoanLender} bankTerms={loanTerms} requestTerms={requestTerms} offerPrincipal={loanPrincipal} onOfferPrincipal={setLoanPrincipal} offerInterest={loanRate} onOfferInterest={setLoanRate} offerTerms={offerTerms} onAction={gameAction} />}
                 {(gameTab === 'account' || gameTab === 'investments') && <AccountTab view={gameTab} locale={locale} t={t} money={money} balance={me?.balance ?? 0} phase={game.phase} activeLoans={activeLoans} investments={game.investments.filter(investment => investment.investorId === session.playerId)} transactions={accountTransactions} payment={pendingPayment && pendingPayment.playerId === session.playerId ? { id: pendingPayment.id, type: pendingPayment.type, amount: pendingPayment.amount, recipientName: pendingPayment.recipientId === 'bank' ? t('property.bank') : game.players.find(player => player.id === pendingPayment.recipientId)?.name ?? '', installmentNumber: paymentLoan ? paymentLoan.installmentsTotal - paymentLoan.installmentsRemaining + 1 : undefined, installmentsTotal: paymentLoan?.installmentsTotal, outstanding: paymentLoan?.outstanding } : null} pendingLoan={game.pendingLoan} playerId={session.playerId} playerName={me?.name ?? ''} players={game.players.filter(player => player.active).map(player => ({ id: player.id, name: player.name, balance: player.balance }))} canRequestLoan={canRequestLoan} loanAvailableThisCycle={me?.loanAvailableThisCycle ?? false} maxActiveLoans={board.loanRules.maxActiveLoans} maxInstallments={board.loanRules.maxInstallments} boardId={board.id} financialEducation={board.financialEducation} emergencyFundBalance={me?.emergencyFundBalance ?? 0} emergencyFundInterestPrevious={me?.emergencyFundInterestPrevious ?? 0} emergencyFundInterestTotal={me?.emergencyFundInterestTotal ?? 0} emergencyFundLastProcessedCycle={me?.emergencyFundLastProcessedCycle ?? 0} currentCycle={game.startCrossings[session.playerId] ?? 0} pendingObligations={game.pendingPayments.filter(payment => payment.playerId === session.playerId).reduce((sum, payment) => sum + payment.amount, 0)} canCreateInvestment={game.currentPlayerId === session.playerId && game.phase === 'awaitingAction' && !game.pendingAction && !game.pendingLoan && !game.pendingOffer} busy={busy} loanAmount={voluntaryLoanAmount} onLoanAmount={setVoluntaryLoanAmount} installments={loanInstallments} onInstallments={setLoanInstallments} interestPercent={loanRate} onInterestPercent={setLoanRate} lenderId={loanLender} onLenderId={setLoanLender} bankTerms={loanTerms} requestTerms={requestTerms} offerPrincipal={loanPrincipal} onOfferPrincipal={setLoanPrincipal} offerInterest={loanRate} onOfferInterest={setLoanRate} offerTerms={offerTerms} onAction={gameAction} />}
                 {gameTab === 'quality' && me && <QualityOfLifeTab t={t} money={money} playerId={session.playerId} attributes={me.qualityOfLife} completedGoals={me.completedGoals} emergencyFundBalance={me.emergencyFundBalance} leisureEventCount={me.leisureEventCount} loans={game.loans} transactions={game.transactions} propertyCount={Object.values(game.propertyOwners).filter(ownerId => ownerId === session.playerId).length} targets={board.financialEducation.goalTargets} />}
+                {gameTab === 'cards' && me && cardState && board && <SpecialCardsTab code={session.room.code} token={session.token} playerId={session.playerId} balance={me.balance} jailed={me.jailed} cards={cardState.specialCards} players={game.players.map(player => ({ id: player.id, name: player.name, balance: player.balance, active: player.active }))} properties={board.properties.map(property => ({ id: property.id, name: localizedName(property, locale), price: property.price, ownerId: game.propertyOwners[property.id], houses: game.houses[property.id] ?? 0, mortgaged: Boolean(mortgages[property.id]) }))} pendingOffer={cardState.pendingCardOffer} pendingPayment={pendingPayment?.type === 'cardPayment' && pendingPayment.playerId === session.playerId ? { id: pendingPayment.id, cardId: pendingPayment.cardId, amount: pendingPayment.amount, recipientName: pendingPayment.recipientId === 'bank' ? t('property.bank') : game.players.find(player => player.id === pendingPayment.recipientId)?.name ?? '' } : null} busy={busy} t={t} money={money} onAction={gameAction} />}
                 {gameTab === 'properties' && <section className="asset-panel"><div className="properties-heading"><div><div className="eyebrow">{t('property.assets')}</div><h2>{ownedProperties.length} {ownedProperties.length === 1 ? t('property.one') : t('property.many')}</h2></div><span className="property-total">{money(ownedProperties.reduce((sum, property) => sum + property.price, 0))}</span></div>{ownedProperties.length ? <div className="owned-property-list">{ownedProperties.map(property => {
                     const level = game.houses[property.id] ?? 0;
                     const group = board.properties.filter(candidate => candidate.color === property.color);
@@ -472,6 +505,7 @@ export function App() {
                     <button className={gameTab === 'bank' ? 'selected' : ''} onClick={() => setGameTab('bank')}><Banknote size={21} /><span>{t('nav.bank')}</span></button>
                     <button className={gameTab === 'investments' ? 'selected' : ''} onClick={() => setGameTab('investments')}><Landmark size={21} /><span>{t('nav.investments')}</span></button>
                     <button className={gameTab === 'quality' ? 'selected' : ''} onClick={() => setGameTab('quality')}><HeartHandshake size={21} /><span>{t('nav.quality')}</span></button>
+                    <button className={gameTab === 'cards' ? 'selected' : ''} onClick={() => setGameTab('cards')}><CreditCard size={21} /><span>{t('nav.cards')}</span><strong>{cardState?.specialCards.filter(card => card.ownerId === session.playerId).length ?? 0}</strong></button>
                     <button className={gameTab === 'properties' ? 'selected' : ''} onClick={() => setGameTab('properties')}><House size={21} /><span>{t('nav.properties')}</span><strong>{ownedProperties.length}</strong></button>
                 </nav>
             </section> : <section className="game-layout"><div className="eyebrow">{t('generic.loadingBoard')}</div></section>) : <section className="room-layout">
@@ -487,7 +521,11 @@ export function App() {
         <footer className="site-footer"><span>{t('footer.brand')}</span><span>{t('footer.line')}<span className="footer-dot" /></span></footer>
         {bankSalePropertyId && session && room && <div className="modal-backdrop"><section className="confirm-dialog mortgage-dialog" role="dialog" aria-modal="true" aria-labelledby="bank-sale-title"><h2 id="bank-sale-title">{t('mortgage.bankConfirm')}</h2><PropertyFinance code={room.code} token={session.token} propertyId={bankSalePropertyId} bankSale t={t} money={money} busy={busy} onConfirm={() => { void gameAction('game:sell-property', { propertyId: bankSalePropertyId }); setBankSalePropertyId(null); }} /><button className="button secondary" disabled={busy} onClick={() => setBankSalePropertyId(null)}><X size={16} />{t('leave.cancel')}</button></section></div>}
         {mortgageConfirmation && session && room && <div className="modal-backdrop"><section className="confirm-dialog mortgage-dialog" role="dialog" aria-modal="true" aria-labelledby="mortgage-title"><h2 id="mortgage-title">{t('mortgage.action')}</h2><PropertyFinance code={room.code} token={session.token} propertyId={mortgageConfirmation.propertyId} t={t} money={money} busy={busy} onConfirm={() => { void gameAction('game:mortgage-property', mortgageConfirmation); setMortgageConfirmation(null); }} /><button className="button secondary" disabled={busy} onClick={() => setMortgageConfirmation(null)}><X size={16} />{t('leave.cancel')}</button></section></div>}
-        {recoveryKeyToSave && <div className="modal-backdrop"><section className="confirm-dialog recovery-dialog" role="dialog" aria-modal="true" aria-labelledby="recovery-title" onClick={event => event.stopPropagation()}><KeyRound size={27} /><h2 id="recovery-title">{t('recovery.title')}</h2><p>{recoveryKeyToSave.rotated ? t('recovery.rotated') : t('recovery.instructions')}</p><div className="recovery-key-display"><span>{t('entry.recoveryCode')}</span><code>{recoveryKeyToSave.key}</code></div><div className="dialog-actions"><button className="button secondary" onClick={() => void copyRecoveryKey()}><Copy size={17} />{recoveryKeyCopied ? t('recovery.copied') : t('recovery.copy')}</button><button className="button primary" onClick={dismissRecoveryKey}>{t('recovery.saved')}</button></div></section></div>}
+        {recoveryKeyToSave && <div className="modal-backdrop"><section className="confirm-dialog recovery-dialog" role="dialog" aria-modal="true" aria-labelledby="recovery-title" onClick={event => event.stopPropagation()}><KeyRound size={27} /><h2 id="recovery-title">{t('recovery.title')}</h2><p>{t('recovery.instructions')}</p><div className="recovery-key-display"><span>{t('entry.recoveryCode')}</span><code>{recoveryKeyToSave}</code></div><div className="dialog-actions"><button className="button secondary" onClick={() => void copyRecoveryKey()}><Copy size={17} />{recoveryKeyCopied ? t('recovery.copied') : t('recovery.copy')}</button><button className="button primary" onClick={dismissRecoveryKey}>{t('recovery.saved')}</button></div></section></div>}
+        {seatCodesOpen && session && room && <div className="modal-backdrop" onClick={() => !busy && closeSeatCodes()}><section className="confirm-dialog recovery-dialog" role="dialog" aria-modal="true" aria-labelledby="seat-codes-title" onClick={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') closeSeatCodes(); }}><KeyRound size={27} /><h2 id="seat-codes-title">{t('recovery.seats')}</h2><p>{t('recovery.seatsHelp')}</p>
+            <ul className="seat-code-list">{room.players.map(player => <li key={player.id} className="seat-code-row"><div className="seat-code-player"><span className="token-mini" style={{ background: player.color }}>{player.name.slice(0, 1).toUpperCase()}</span><strong>{player.name}</strong>{player.id === session.playerId && <span className="you-tag">{t('room.you')}</span>}</div>
+                {seatCodes[player.id] ? <div className="recovery-key-display"><code>{seatCodes[player.id]}</code><button className="button secondary" onClick={() => void copySeatCode(player.id)}>{copiedSeatId === player.id ? <Check size={17} /> : <Copy size={17} />}{copiedSeatId === player.id ? t('recovery.copied') : t('recovery.copy')}</button></div> : <button className="button secondary" disabled={busy} onClick={() => void issueSeatCode(player.id)}><KeyRound size={17} />{t('recovery.generate')}</button>}</li>)}</ul>
+            <div className="dialog-actions"><button className="button primary" autoFocus disabled={busy} onClick={closeSeatCodes}>{t('recovery.close')}</button></div></section></div>}
         {confirmLeave && <div className="modal-backdrop" onClick={() => !busy && setConfirmLeave(false)}><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="leave-title" onClick={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') setConfirmLeave(false); }}><LogOut size={27} /><h2 id="leave-title">{isOwner ? t('leave.title') : room?.status === 'started' ? t('leave.activeTitle') : t('leave.playerTitle')}</h2><p>{isOwner ? t('leave.ownerText') : room?.status === 'started' ? t('leave.activeText') : t('leave.playerText')}</p><div className="dialog-actions"><button className="button secondary" autoFocus disabled={busy} onClick={() => setConfirmLeave(false)}>{room?.status === 'started' && !isOwner ? t('leave.understood') : t('leave.cancel')}</button>{!(room?.status === 'started' && !isOwner) && <button className="button danger" disabled={busy} onClick={leave}>{busy ? <LoaderCircle size={18} className="spin" /> : <LogOut size={18} />}{isOwner ? t('leave.close') : t('leave.exit')}</button>}</div></section></div>}
     </div>;
 }

@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { BoardsService } from './boards.service';
 import { mortgageProperty } from './game-engine';
-import { acceptPlayerLoan, buildProperty, buyProperty, cancelPlayerLoanRequest, claimFixedIncomeInvestment, createFixedIncomeInvestment, declareBankruptcy, declineBail, depositEmergencyFund, finishTurn, GameState, payBail, repayLoan, requestPlayerLoan, respondPlayerLoan, respondPropertyOffer, resolveRent, roll, sellBuilding, sellProperty, sendPropertyOffer, startGame, takeBankLoan, TOKEN_COLORS, updateQualityOfLife, withdrawEmergencyFund, withdrawFixedIncomeEarly } from './game-engine';
+import { acceptPlayerLoan, buildProperty, buyProperty, cancelPlayerLoanRequest, claimFixedIncomeInvestment, createFixedIncomeInvestment, declareBankruptcy, declineBail, depositEmergencyFund, finishTurn, GameState, offerSpecialCard, payBail, repayLoan, requestPlayerLoan, respondPlayerLoan, respondPropertyOffer, respondSpecialCardOffer, resolveRent, roll, sellBuilding, sellProperty, sendPropertyOffer, shuffleCardIds, startGame, takeBankLoan, TOKEN_COLORS, updateQualityOfLife, useSpecialCard, withdrawEmergencyFund, withdrawFixedIncomeEarly } from './game-engine';
 
 export interface RoomView {
     code: string;
@@ -126,6 +126,12 @@ export class RoomsService implements OnModuleDestroy {
         if (game.pendingOffer === undefined) { game.pendingOffer = null; changed = true; }
         if (!Array.isArray(game.pendingPayments)) { game.pendingPayments = []; changed = true; }
         if (!Array.isArray(game.investments)) { game.investments = []; changed = true; }
+        if (!Array.isArray(game.achievementDeck)) { game.achievementDeck = shuffleCardIds('achievement'); changed = true; }
+        if (!Array.isArray(game.achievementDiscard)) { game.achievementDiscard = []; changed = true; }
+        if (!Array.isArray(game.unexpectedDeck)) { game.unexpectedDeck = shuffleCardIds('unexpected'); changed = true; }
+        if (!Array.isArray(game.unexpectedDiscard)) { game.unexpectedDiscard = []; changed = true; }
+        if (!Array.isArray(game.specialCards)) { game.specialCards = []; changed = true; }
+        if (game.pendingCardOffer === undefined) { game.pendingCardOffer = null; changed = true; }
         if (game.pendingLandingPosition === undefined) { game.pendingLandingPosition = null; changed = true; }
         if (!Number.isSafeInteger(game.offersThisTurn)) { game.offersThisTurn = 0; changed = true; }
         if (game.builtThisTurn === undefined) { game.builtThisTurn = false; changed = true; }
@@ -135,10 +141,10 @@ export class RoomsService implements OnModuleDestroy {
             if (!Number.isSafeInteger(loan.installmentsRemaining) || loan.installmentsRemaining < 0) { loan.installmentsRemaining = loan.outstanding > 0 ? 1 : 0; changed = true; }
             if (!Number.isSafeInteger(loan.installmentAmount) || loan.installmentAmount < 1) { loan.installmentAmount = Math.max(loan.outstanding, 1); changed = true; }
         }
-        if (game.pendingPayments.length === 0 && game.pendingAction && ['rent', 'tax', 'loanInstallment'].includes(game.pendingAction.type)) {
+        if (game.pendingPayments.length === 0 && game.pendingAction && ['rent', 'tax', 'loanInstallment', 'cardPayment'].includes(game.pendingAction.type)) {
             const paymentId = game.pendingAction.paymentId ?? `legacy-payment:${room.code}:${game.currentPlayerId}`;
-            const paymentType = game.pendingAction.type === 'rent' ? 'rent' : game.pendingAction.type === 'tax' ? 'tax' : 'loanInstallment';
-            game.pendingPayments.push({ id: paymentId, type: paymentType, playerId: game.pendingAction.playerId, recipientId: game.pendingAction.ownerId ?? 'bank', amount: game.pendingAction.amount, propertyId: game.pendingAction.propertyId, loanId: game.pendingAction.loanId, description: game.log.at(-1) ?? 'Pagamento pendente migrado.' });
+            const paymentType = game.pendingAction.type === 'rent' ? 'rent' : game.pendingAction.type === 'tax' ? 'tax' : game.pendingAction.type === 'cardPayment' ? 'cardPayment' : 'loanInstallment';
+            game.pendingPayments.push({ id: paymentId, type: paymentType, playerId: game.pendingAction.playerId, recipientId: game.pendingAction.ownerId ?? 'bank', amount: game.pendingAction.amount, propertyId: game.pendingAction.propertyId, loanId: game.pendingAction.loanId, cardId: game.pendingAction.cardId, description: game.log.at(-1) ?? 'Pagamento pendente migrado.' });
             game.pendingAction = { ...game.pendingAction, type: paymentType, paymentId };
             game.phase = 'awaitingDebtResolution';
             changed = true;
@@ -191,10 +197,9 @@ export class RoomsService implements OnModuleDestroy {
             if (matches.length !== 1) throw new ConflictException(matches.length > 1 ? 'Ha varios jogadores com esse nome. Use o codigo de jogo salvo.' : 'Esta partida ja comecou. Use o mesmo nome, codigo e senha ou o codigo de jogo salvo.');
             const playerId = matches[0].id;
             const token = randomBytes(32).toString('hex');
-            const { recoveryKey, recoveryHash } = this.createRecoveryKey(code);
-            this.db.prepare('UPDATE players SET token_hash = ?, recovery_hash = ?, online = 0 WHERE id = ? AND room_code = ?').run(this.hashToken(token), recoveryHash, playerId, code);
+            this.db.prepare('UPDATE players SET token_hash = ?, online = 0 WHERE id = ? AND room_code = ?').run(this.hashToken(token), playerId, code);
             this.connections.delete(playerId);
-            return { token, playerId, room: this.view(code), recoveryKey, recoveredExistingSeat: true };
+            return { token, playerId, room: this.view(code), recoveredExistingSeat: true };
         }
         if (room.status !== 'waiting') throw new ConflictException('Esta partida ja comecou.');
         if (this.view(code).players.length >= 8) throw new ConflictException('A sala esta cheia (8 jogadores).');
@@ -202,9 +207,8 @@ export class RoomsService implements OnModuleDestroy {
         if (!color) throw new ConflictException('Nao ha cores de token disponiveis.');
         const playerId = randomUUID();
         const token = randomBytes(32).toString('hex');
-        const { recoveryKey, recoveryHash } = this.createRecoveryKey(code);
-        this.insertPlayer(code, playerId, name, token, recoveryHash, color);
-        return { token, playerId, room: this.view(code), recoveryKey, recoveredExistingSeat: false };
+        this.insertPlayer(code, playerId, name, token, null, color);
+        return { token, playerId, room: this.view(code), recoveredExistingSeat: false };
     }
 
     recover(input: unknown) {
@@ -214,25 +218,26 @@ export class RoomsService implements OnModuleDestroy {
         const player = this.db.prepare('SELECT id FROM players WHERE room_code = ? AND recovery_hash = ?').get(code, secretHash) as { id: string } | undefined;
         if (!player) throw new ForbiddenException('Codigo de jogo salvo invalido.');
         const token = randomBytes(32).toString('hex');
-        const { recoveryKey, recoveryHash } = this.createRecoveryKey(code);
-        this.db.prepare('UPDATE players SET token_hash = ?, recovery_hash = ?, online = 0 WHERE id = ? AND room_code = ?').run(this.hashToken(token), recoveryHash, player.id, code);
+        this.db.prepare('UPDATE players SET token_hash = ?, online = 0 WHERE id = ? AND room_code = ?').run(this.hashToken(token), player.id, code);
         this.connections.delete(player.id);
-        return { token, playerId: player.id, room: this.view(code), recoveryKey, recoveredExistingSeat: true };
+        return { token, playerId: player.id, room: this.view(code), recoveredExistingSeat: true };
     }
 
     issueRecoveryKey(input: unknown) {
         if (!input || typeof input !== 'object') throw new BadRequestException('Sessao invalida.');
         const values = input as Record<string, unknown>;
         const identity = this.authenticate(values.code, values.token);
-        const player = this.db.prepare('SELECT recovery_hash FROM players WHERE id = ? AND room_code = ?').get(identity.playerId, identity.code) as { recovery_hash: string | null } | undefined;
-        if (!player) throw new ForbiddenException('Sessao invalida.');
+        if (identity.playerId !== this.row(identity.code).owner_id) throw new ForbiddenException('Somente o anfitriao pode gerar codigos de jogo salvo.');
+        const targetId = values.playerId === undefined ? identity.playerId : typeof values.playerId === 'string' ? values.playerId : '';
+        const player = this.db.prepare('SELECT recovery_hash FROM players WHERE id = ? AND room_code = ?').get(targetId, identity.code) as { recovery_hash: string | null } | undefined;
+        if (!player) throw new NotFoundException('Jogador nao encontrado nesta sala.');
         if (player.recovery_hash && values.rotate !== true) return { recoveryKey: null };
         const { recoveryKey, recoveryHash } = this.createRecoveryKey(identity.code);
-        this.db.prepare('UPDATE players SET recovery_hash = ? WHERE id = ? AND room_code = ?').run(recoveryHash, identity.playerId, identity.code);
+        this.db.prepare('UPDATE players SET recovery_hash = ? WHERE id = ? AND room_code = ?').run(recoveryHash, targetId, identity.code);
         return { recoveryKey };
     }
 
-    private insertPlayer(code: string, playerId: string, name: string, token: string, recoveryHash: string, color: string) {
+    private insertPlayer(code: string, playerId: string, name: string, token: string, recoveryHash: string | null, color: string) {
         this.db.prepare('INSERT INTO players(id, room_code, name, token_hash, recovery_hash, token_color, joined_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(playerId, code, name, this.hashToken(token), recoveryHash, color, new Date().toISOString());
     }
 
@@ -302,6 +307,9 @@ export class RoomsService implements OnModuleDestroy {
             case 'game:investment-create': createFixedIncomeInvestment(game, board, identity.playerId, payload.productId as string, payload.principal as number, payload.termCycles as number, payload.operationId as string); break;
             case 'game:investment-claim': claimFixedIncomeInvestment(game, identity.playerId, payload.investmentId as string, payload.part as 'together' | 'principal' | 'interest' | undefined); break;
             case 'game:investment-early-withdraw': withdrawFixedIncomeEarly(game, identity.playerId, payload.investmentId as string); break;
+            case 'game:use-special-card': useSpecialCard(game, board, identity.playerId, payload.instanceId as string, payload.propertyId as string | undefined); break;
+            case 'game:offer-special-card': offerSpecialCard(game, identity.playerId, payload.instanceId as string, payload.buyerId as string, payload.amount as number); break;
+            case 'game:respond-special-card-offer': respondSpecialCardOffer(game, identity.playerId, payload.offerId as string, payload.accept === true); break;
             case 'game:finish-turn': finishTurn(game, identity.playerId); break;
             case 'game:build': buildProperty(game, board, identity.playerId, payload.propertyId as string, payload.building as 'house' | 'hotel'); break;
             case 'game:sell-building': sellBuilding(game, board, identity.playerId, payload.propertyId as string); break;

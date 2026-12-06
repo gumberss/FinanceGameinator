@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { bankPropertySaleTerms, mortgageProperty, propertyMortgageTerms, propertySalePreview } from '../src/game-engine';
-import { acceptPlayerLoan, applyTransaction, buildProperty, buyProperty, calculateBankInterestRate, calculateEarlyWithdrawalTerms, calculateFixedIncomeTerms, cancelPlayerLoanRequest, calculateLoanTerms, claimFixedIncomeInvestment, createFixedIncomeInvestment, declineBail, declareBankruptcy, depositEmergencyFund, finishTurn, GameState, getPersonalGoalProgress, payBail, repayLoan, requestPlayerLoan, respondPlayerLoan, respondPropertyOffer, resolveRent, roll, sellBuilding, sellProperty, sendPropertyOffer, startGame, takeBankLoan, TOKEN_COLORS, updateQualityOfLife, validateBoard, withdrawEmergencyFund, withdrawFixedIncomeEarly } from '../src/game-engine';
+import { acceptPlayerLoan, applyTransaction, buildProperty, buyProperty, calculateBankInterestRate, calculateEarlyWithdrawalTerms, calculateFixedIncomeTerms, cancelPlayerLoanRequest, calculateLoanTerms, claimFixedIncomeInvestment, createFixedIncomeInvestment, declineBail, declareBankruptcy, depositEmergencyFund, finishTurn, GameState, getPersonalGoalProgress, offerSpecialCard, payBail, repayLoan, requestPlayerLoan, respondPlayerLoan, respondPropertyOffer, respondSpecialCardOffer, resolveRent, roll, sellBuilding, sellProperty, sendPropertyOffer, startGame, takeBankLoan, TOKEN_COLORS, updateQualityOfLife, useSpecialCard, validateBoard, withdrawEmergencyFund, withdrawFixedIncomeEarly } from '../src/game-engine';
 
 const board = validateBoard(JSON.parse(readFileSync(resolve(__dirname, '../boards/classic.json'), 'utf8')));
 const players = [{ id: 'one', name: 'Ana', online: true, color: TOKEN_COLORS[0] }, { id: 'two', name: 'Bia', online: true, color: TOKEN_COLORS[1] }];
@@ -666,7 +666,7 @@ test('emergency fund earns one configurable credit per Start crossing and uses t
     const player = state.players[0];
     depositEmergencyFund(state, player.id, 10000, 'before-cycle');
 
-    player.position = 0;
+    player.position = board.spaces.length - 12;
     state.phase = 'awaitingRoll';
     roll(state, board, player.id, [6, 6]);
     assert.equal(player.emergencyFundBalance, 10050);
@@ -677,7 +677,7 @@ test('emergency fund earns one configurable credit per Start crossing and uses t
     const restored = JSON.parse(JSON.stringify(state)) as GameState;
     const restoredPlayer = restored.players[0];
     depositEmergencyFund(restored, restoredPlayer.id, 10000, 'after-cycle');
-    restoredPlayer.position = 0;
+    restoredPlayer.position = board.spaces.length - 12;
     restored.phase = 'awaitingRoll';
     roll(restored, board, restoredPlayer.id, [6, 6]);
     assert.equal(restoredPlayer.emergencyFundBalance, 20150);
@@ -736,7 +736,7 @@ test('fixed-income creation reserves cash, accrues per cycle, and requires a con
     assert.deepEqual(state, beforeOverspend);
 
     for (let cycle = 0; cycle < 3; cycle++) {
-        player.position = 0;
+        player.position = board.spaces.length - 12;
         state.phase = 'awaitingRoll';
         roll(state, board, player.id, [6, 6]);
     }
@@ -769,7 +769,7 @@ test('separate maturity payouts release principal and interest only when each is
     const player = state.players[0];
     createFixedIncomeInvestment(state, separateBoard, player.id, 'liquid-note', 100000, 2, 'separate-payout');
     for (let cycle = 0; cycle < 2; cycle++) {
-        player.position = 0;
+        player.position = separateBoard.spaces.length - 12;
         state.phase = 'awaitingRoll';
         roll(state, separateBoard, player.id, [6, 6]);
     }
@@ -789,7 +789,7 @@ test('early withdrawal displays and applies configured penalties, while locked p
     state.phase = 'awaitingAction';
     const player = state.players[0];
     createFixedIncomeInvestment(state, board, player.id, 'liquid-note', 100000, 4, 'liquid-early');
-    player.position = 0;
+    player.position = board.spaces.length - 12;
     state.phase = 'awaitingRoll';
     roll(state, board, player.id, [6, 6]);
     const liquid = state.investments[0];
@@ -860,4 +860,109 @@ test('mortgaged bank sales retain building restrictions and roll back failed pay
     const developed = structuredClone(state);
     assert.throws(() => sellProperty(state, board, 'one', 'paulista'), /edificios/);
     assert.deepEqual(state, developed);
+});
+
+test('achievement cards draw from the board and apply bank and player transfers through the ledger', () => {
+    const bankReward = startGame(board, players);
+    bankReward.achievementDeck = ['career-bonus'];
+    roll(bankReward, board, 'one', [6, 6]);
+    assert.equal(bankReward.players[0].balance, board.startingBalance + 25000);
+    assert.equal(bankReward.transactions.at(-1)?.type, 'cardAction');
+    const drawEvent = bankReward.events.find(event => event.type === 'cardDrawn');
+    assert.equal(drawEvent?.details.cardId, 'career-bonus');
+
+    const sharedReward = startGame(board, players);
+    sharedReward.achievementDeck = ['shared-project'];
+    roll(sharedReward, board, 'one', [6, 6]);
+    assert.equal(sharedReward.players[0].balance, board.startingBalance + 5000);
+    assert.equal(sharedReward.players[1].balance, board.startingBalance - 5000);
+    assert.equal(sharedReward.transactions.at(-1)?.amount, 5000);
+});
+
+test('unexpected expenses queue card debt for explicit payment when the player is short', () => {
+    const noStartBonus = structuredClone(board);
+    noStartBonus.startBonus = 0;
+    const state = startGame(noStartBonus, players);
+    state.players[0].balance = 1000;
+    state.players[0].position = 1;
+    state.unexpectedDeck = ['car-repair'];
+    roll(state, noStartBonus, 'one', [6, 6]);
+    assert.equal(state.pendingAction?.type, 'cardPayment');
+    assert.equal(state.pendingPayments[0]?.amount, 18000);
+    assert.equal(state.pendingPayments[0]?.cardId, 'car-repair');
+    assert.throws(() => resolveRent(state, noStartBonus, 'one'), /Saldo insuficiente/);
+    state.players[0].balance = 18000;
+    resolveRent(state, noStartBonus, 'one', state.pendingPayments[0].id);
+    assert.equal(state.pendingPayments.length, 0);
+    assert.equal(state.transactions.at(-1)?.type, 'cardAction');
+    assert.equal(state.transactions.at(-1)?.to, 'bank');
+});
+
+test('random card space draws from both categories without repeats until reshuffle', () => {
+    const randomIndex = board.spaces.findIndex(space => space.type === 'random');
+    assert.notEqual(randomIndex, -1);
+    const state = startGame(board, players);
+    const originalCards = [...state.achievementDeck, ...state.unexpectedDeck];
+    assert.equal(originalCards.length, 10);
+
+    const drawn = new Set<string>();
+    for (let index = 0; index < originalCards.length; index++) {
+        state.players[0].position = randomIndex - 12;
+        state.phase = 'awaitingRoll';
+        roll(state, board, 'one', [6, 6]);
+        const cardId = String(state.events.filter(event => event.type === 'cardDrawn').at(-1)?.details.cardId);
+        assert.ok(originalCards.includes(cardId));
+        assert.equal(drawn.has(cardId), false);
+        drawn.add(cardId);
+    }
+    assert.deepEqual(new Set([...state.achievementDiscard, ...state.unexpectedDiscard]), new Set(originalCards));
+
+    state.players[0].position = randomIndex - 12;
+    state.phase = 'awaitingRoll';
+    roll(state, board, 'one', [6, 6]);
+    assert.ok(originalCards.includes(String(state.events.filter(event => event.type === 'cardDrawn').at(-1)?.details.cardId)));
+    assert.equal(new Set([...state.achievementDeck, ...state.achievementDiscard, ...state.unexpectedDeck, ...state.unexpectedDiscard]).size, originalCards.length);
+});
+
+test('special cards are awarded, consumed on use, and support mortgage settlement', () => {
+    const habeasState = startGame(board, players);
+    habeasState.achievementDeck = ['habeas-corpus'];
+    roll(habeasState, board, 'one', [6, 6]);
+    const habeas = habeasState.specialCards[0];
+    assert.equal(habeas.cardId, 'habeas-corpus');
+    habeasState.players[0].jailed = true;
+    habeasState.players[0].jailAttempts = 2;
+    useSpecialCard(habeasState, board, 'one', habeas.instanceId);
+    assert.equal(habeasState.players[0].jailed, false);
+    assert.equal(habeasState.specialCards.length, 0);
+
+    const state = startGame(board, players);
+    state.phase = 'awaitingAction';
+    state.propertyOwners.paulista = 'two';
+    state.mortgages.paulista = { id: 'mortgage', originalPrice: 80000, payout: 40000, interest: 8000, settlement: 48000 };
+    state.specialCards.push({ instanceId: 'force-purchase', cardId: 'force-property-purchase', ownerId: 'one' });
+    useSpecialCard(state, board, 'one', 'force-purchase', 'paulista');
+    assert.equal(state.propertyOwners.paulista, 'one');
+    assert.equal(state.mortgages.paulista, undefined);
+    assert.equal(state.players[0].balance, board.startingBalance - 80000);
+    assert.equal(state.players[1].balance, board.startingBalance + 32000);
+    assert.equal(state.specialCards.length, 0);
+    assert.equal(state.transactions.filter(transaction => transaction.type === 'mortgageSettlement').length, 1);
+});
+
+test('special-card offers transfer ownership and charge the buyer only after acceptance', () => {
+    const state = startGame(board, players);
+    state.specialCards.push({ instanceId: 'sale-card', cardId: 'habeas-corpus', ownerId: 'one' });
+    const sellerBalance = state.players[0].balance;
+    const buyerBalance = state.players[1].balance;
+    offerSpecialCard(state, 'one', 'sale-card', 'two', 12000);
+    const offerId = state.pendingCardOffer!.id;
+    assert.equal(state.players[0].balance, sellerBalance);
+    assert.equal(state.players[1].balance, buyerBalance);
+    respondSpecialCardOffer(state, 'two', offerId, true);
+    assert.equal(state.specialCards[0].ownerId, 'two');
+    assert.equal(state.players[0].balance, sellerBalance + 12000);
+    assert.equal(state.players[1].balance, buyerBalance - 12000);
+    assert.equal(state.pendingCardOffer, null);
+    assert.throws(() => respondSpecialCardOffer(state, 'two', offerId, true), /desatualizada/);
 });
